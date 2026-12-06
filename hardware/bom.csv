@@ -1,1 +1,8 @@
 Part,Qty,Notes
+ESP32-C3 SuperMini,1,핀헤더 납땜 완료 (USB-C 내장 CDC)
+0.96인치 ST7735S IPS LCD (80x160),1,8핀 SPI (GND/VCC/SCL/SDA/RES/DC/CS/BLK)
+GY-521 MPU-6050,1,6축 가속도·자이로 센서 (I2C 0x68)
+MH-FMD 능동 부저,1,3핀 Low-Level Trigger (VCC/GND/IO)
+12x12mm 4핀 택트 스위치,3,기판 납땜용 다리 (프로토타입 시 점퍼선 또는 브레드보드 스위치 사용)
+400홀 미니 브레드보드,1,30열 테스트 기판
+듀폰 점퍼선 세트 (120P),1,수-수 / 암-수 / 암-암 포함
