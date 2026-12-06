@@ -1,2 +1,295 @@
-"""Convert assets/raw/*.png -> firmware/src/sprites.h (RGB565, transparent -> BG color)."""
-# TODO
+#!/usr/bin/env python3
+"""Convert assets/raw/*.png -> firmware/src/sprites.h (RGB565 PROGMEM arrays).
+
+Uses only Python's standard library (struct + zlib) so no pip packages are required.
+Also generates firmware/src/sprites_default.h with copyright-safe geometric placeholders
+when invoked with `--generate-default`.
+"""
+
+import os
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+TRANSPARENT_KEY = 0x0120
+BG_BLEND_RGB = (255, 248, 232)  # Warm retro LCD cream (#FFF8E8) for semi-transparent edge blending
+
+
+def rgb888_to_rgb565(r: int, g: int, b: int) -> int:
+    val = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+    if val == TRANSPARENT_KEY:
+        val ^= 0x0001
+    return val
+
+
+def read_png_rgba(path: Path):
+    with path.open("rb") as f:
+        if f.read(8) != b"\x89PNG\r\n\x1a\n":
+            raise ValueError(f"Not a valid PNG file: {path}")
+        idat = bytearray()
+        w = h = bd = ct = 0
+        plte = None
+        trns = None
+        while True:
+            hdr = f.read(8)
+            if not hdr:
+                break
+            length, ctype = struct.unpack(">I4s", hdr)
+            data = f.read(length)
+            f.read(4)  # CRC
+            if ctype == b"IHDR":
+                w, h, bd, ct, comp, filt, inter = struct.unpack(">IIBBBBB", data)
+                if bd != 8 or inter != 0:
+                    raise ValueError(f"Unsupported PNG format in {path}: bd={bd} inter={inter}")
+            elif ctype == b"PLTE":
+                plte = data
+            elif ctype == b"tRNS":
+                trns = data
+            elif ctype == b"IDAT":
+                idat.extend(data)
+            elif ctype == b"IEND":
+                break
+
+    bpp = {6: 4, 2: 3, 3: 1, 4: 2, 0: 1}[ct]
+    stride = w * bpp
+    raw = zlib.decompress(bytes(idat))
+    pos = 0
+    prev = bytearray(stride)
+    rgba_rows = []
+
+    for _ in range(h):
+        ftype = raw[pos]
+        pos += 1
+        row = bytearray(raw[pos : pos + stride])
+        pos += stride
+        if ftype == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((a + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[i] = (row[i] + pr) & 0xFF
+        prev = row
+
+        out_row = []
+        if ct == 6:
+            for x in range(w):
+                out_row.append(tuple(row[x * 4 : x * 4 + 4]))
+        elif ct == 2:
+            for x in range(w):
+                r, g, b = row[x * 3 : x * 3 + 3]
+                out_row.append((r, g, b, 255))
+        elif ct == 3:
+            for x in range(w):
+                idx = row[x]
+                r, g, b = plte[idx * 3 : idx * 3 + 3]
+                a = trns[idx] if (trns and idx < len(trns)) else 255
+                out_row.append((r, g, b, a))
+        else:
+            raise ValueError(f"Unsupported color type {ct} in {path}")
+        rgba_rows.append(out_row)
+
+    return w, h, rgba_rows
+
+
+def png_to_pixels565(path: Path):
+    w, h, rows = read_png_rgba(path)
+    pixels = []
+    br, bg, bb = BG_BLEND_RGB
+    for row in rows:
+        for r, g, b, a in row:
+            if a < 64:
+                pixels.append(TRANSPARENT_KEY)
+            elif a < 240:
+                r2 = (r * a + br * (255 - a)) // 255
+                g2 = (g * a + bg * (255 - a)) // 255
+                b2 = (b * a + bb * (255 - a)) // 255
+                pixels.append(rgb888_to_rgb565(r2, g2, b2))
+            else:
+                pixels.append(rgb888_to_rgb565(r, g, b))
+    return w, h, pixels
+
+
+def format_array(var_name: str, pixels: list[int]) -> str:
+    lines = [f"const uint16_t {var_name}[{len(pixels)}] PROGMEM = {{"]
+    for i in range(0, len(pixels), 16):
+        chunk = ", ".join(f"0x{p:04X}" for p in pixels[i : i + 16])
+        lines.append(f"  {chunk},")
+    lines.append("};\n")
+    return "\n".join(lines)
+
+
+COMMON_TYPES = """#pragma once
+#include <Arduino.h>
+
+#define SPRITE_TRANSPARENT 0x0120
+
+struct CharSprites {
+  const uint16_t *idle[2];
+  const uint16_t *walk[2];
+  const uint16_t *eat[2];
+  const uint16_t *happy[2];
+  const uint16_t *dirty[2];
+  const uint16_t *sleep[2];
+};
+"""
+
+
+def generate_custom_sprites(raw_dir: Path, out_header: Path):
+    png_files = sorted(raw_dir.glob("*.png"))
+    if not png_files:
+        print(f"No PNG files found in {raw_dir}")
+        return
+
+    chunks = [
+        "// Auto-generated by assets/scripts/png_to_rgb565.py (DO NOT COMMIT)",
+        COMMON_TYPES,
+    ]
+    names = set()
+    for p in png_files:
+        stem = p.stem
+        _, _, pixels = png_to_pixels565(p)
+        chunks.append(format_array(f"spr_{stem}", pixels))
+        names.add(stem)
+
+    def pick(name: str, fallback: str) -> str:
+        return f"spr_{name}" if name in names else f"spr_{fallback}"
+
+    fb = "placeholder_idle_1" if "placeholder_idle_1" in names else next(iter(names))
+
+    chunks.append("#define CHAR_COUNT 4\n")
+    chunks.append("const CharSprites CHAR_TABLE[CHAR_COUNT] = {")
+    for c in range(1, 5):
+        idle1 = pick(f"char{c}_idle_1", fb)
+        idle2 = pick(f"char{c}_idle_2", f"char{c}_idle_1" if f"char{c}_idle_1" in names else fb)
+        chunks.append("  {")
+        for st in ("idle", "walk", "eat", "happy", "dirty", "sleep"):
+            f1 = f"spr_char{c}_{st}_1" if f"char{c}_{st}_1" in names else idle1
+            f2 = f"spr_char{c}_{st}_2" if f"char{c}_{st}_2" in names else f1
+            chunks.append(f"    {{{f1}, {f2}}},")
+        chunks.append("  },")
+    chunks.append("};\n")
+
+    box1 = pick("box_1", fb)
+    box2 = pick("box_2", "box_1" if "box_1" in names else fb)
+    chunks.append(f"const uint16_t * const GACHA_BOX[2] = {{{box1}, {box2}}};")
+    chunks.append(f"const uint16_t * const ICON_HEART = {pick('heart', fb)};")
+    chunks.append(f"const uint16_t * const ICON_SHOE  = {pick('shoe', fb)};")
+    chunks.append(f"const uint16_t * const ICON_BROOM = {pick('broom', fb)};")
+    chunks.append(
+        f"const uint16_t * const ICON_POOP[2] = {{{pick('poop_1', fb)}, {pick('poop_2', 'poop_1' if 'poop_1' in names else fb)}}};"
+    )
+
+    chunks.append("#define FOOD_COUNT 5")
+    chunks.append("const uint16_t * const FOOD_TABLE[FOOD_COUNT][2] = {")
+    chunks.append(f"  {{{pick('food_rice_1', fb)}, {pick('food_rice_2', fb)}}},")
+    chunks.append(f"  {{{pick('food_strawberry_1', fb)}, {pick('food_strawberry_2', fb)}}},")
+    chunks.append(f"  {{{pick('food_honey_1', fb)}, {pick('food_honey_2', fb)}}},")
+    chunks.append(f"  {{{pick('food_dango', fb)}, {pick('food_dango', fb)}}},")
+    chunks.append(f"  {{{pick('food_pancake', fb)}, {pick('food_pancake', fb)}}},")
+    chunks.append("};\n")
+
+    out_header.write_text("\n".join(chunks), encoding="utf-8")
+    print(f"Generated {out_header} ({len(png_files)} sprites)")
+
+
+def make_default_blob(size: int, bounce: int) -> list[int]:
+    t = TRANSPARENT_KEY
+    body = rgb888_to_rgb565(255, 200, 90)
+    edge = rgb888_to_rgb565(70, 45, 25)
+    cheek = rgb888_to_rgb565(255, 120, 120)
+    white = rgb888_to_rgb565(255, 255, 255)
+    px = [t] * (size * size)
+    cx, cy = size // 2, size // 2 + bounce
+    rx, ry = size * 0.34, size * 0.30
+    for y in range(size):
+        for x in range(size):
+            d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+            if d <= 1.0:
+                px[y * size + x] = edge if d > 0.80 else body
+    for ex in (cx - 7, cx + 7):
+        for dy in (-2, -1, 0):
+            px[(cy + dy) * size + ex] = edge
+        px[(cy - 2) * size + ex - 1] = white
+    for cx_off in (-11, 11):
+        px[(cy + 3) * size + (cx + cx_off)] = cheek
+    return px
+
+
+def make_default_icon(size: int, color_rgb: tuple[int, int, int]) -> list[int]:
+    t = TRANSPARENT_KEY
+    fill = rgb888_to_rgb565(*color_rgb)
+    edge = rgb888_to_rgb565(60, 40, 30)
+    px = [t] * (size * size)
+    c = size / 2.0 - 0.5
+    r = size * 0.38
+    for y in range(size):
+        for x in range(size):
+            d = ((x - c) ** 2 + (y - c) ** 2) ** 0.5
+            if d <= r:
+                px[y * size + x] = edge if d > r - 1.5 else fill
+    return px
+
+
+def generate_default_sprites(out_header: Path):
+    f1 = make_default_blob(64, 0)
+    f2 = make_default_blob(64, -2)
+    icon20_red = make_default_icon(20, (240, 80, 95))
+    icon20_food = make_default_icon(20, (250, 180, 70))
+    icon20_poop = make_default_icon(20, (150, 100, 60))
+    icon28_broom = make_default_icon(28, (120, 200, 140))
+
+    chunks = [
+        "// sprites_default.h - Copyright-safe procedural placeholder sprites for public builds",
+        COMMON_TYPES,
+        format_array("def_char_1", f1),
+        format_array("def_char_2", f2),
+        format_array("def_icon_heart", icon20_red),
+        format_array("def_icon_food", icon20_food),
+        format_array("def_icon_poop", icon20_poop),
+        format_array("def_icon_broom", icon28_broom),
+        "#define CHAR_COUNT 4",
+        "const CharSprites CHAR_TABLE[CHAR_COUNT] = {",
+    ]
+    for _ in range(4):
+        chunks.append("  {")
+        for _ in range(6):
+            chunks.append("    {def_char_1, def_char_2},")
+        chunks.append("  },")
+    chunks.append("};\n")
+    chunks.append("const uint16_t * const GACHA_BOX[2] = {def_char_1, def_char_2};")
+    chunks.append("const uint16_t * const ICON_HEART = def_icon_heart;")
+    chunks.append("const uint16_t * const ICON_SHOE  = def_icon_food;")
+    chunks.append("const uint16_t * const ICON_BROOM = def_icon_broom;")
+    chunks.append("const uint16_t * const ICON_POOP[2] = {def_icon_poop, def_icon_poop};")
+    chunks.append("#define FOOD_COUNT 5")
+    chunks.append("const uint16_t * const FOOD_TABLE[FOOD_COUNT][2] = {")
+    for _ in range(5):
+        chunks.append("  {def_icon_food, def_icon_food},")
+    chunks.append("};\n")
+
+    out_header.write_text("\n".join(chunks), encoding="utf-8")
+    print(f"Generated {out_header}")
+
+
+if __name__ == "__main__":
+    repo_root = Path(__file__).resolve().parents[2]
+    raw_dir = repo_root / "assets" / "raw"
+    src_dir = repo_root / "firmware" / "src"
+    if "--generate-default" in sys.argv:
+        generate_default_sprites(src_dir / "sprites_default.h")
+    else:
+        generate_custom_sprites(raw_dir, src_dir / "sprites.h")
