@@ -39,8 +39,30 @@ inline void happy() {
   pulse(120);
 }
 
-inline void stepChirp() {
-  pulse(35);
+// 돌봐 달라는 호출음 (다마고치 삐삐삐)
+inline void call() {
+  pulse(40, 60);
+  pulse(40, 60);
+  pulse(40);
+}
+
+// 친구가 문 두드리는 소리
+inline void knock() {
+  pulse(20, 110);
+  pulse(20, 220);
+  pulse(20, 110);
+  pulse(20);
+}
+
+inline void levelUp() {
+  pulse(30, 30);
+  pulse(30, 30);
+  pulse(30, 30);
+  pulse(160);
+}
+
+inline void catchItem() {
+  pulse(15);
 }
 
 } // namespace Sound
