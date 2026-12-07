@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ESP32 다마고치 3D 배선 교보재</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="viewport"></div>
+
+    <!-- Top-left title & progress -->
+    <header class="hud-top">
+      <div class="brand">
+        <h1>ESP32 Motion Tamagotchi</h1>
+        <span class="subtitle">3D 인터랙티브 배선 교보재 (총 30단계 · 24가닥)</span>
+      </div>
+      <div class="top-actions">
+        <button id="btn-inspect" class="chip" title="ESP32-C3 핀 색상 순서 육안 점검">
+          🔍 육안 점검 뷰
+        </button>
+        <button id="btn-show-all" class="chip" title="완성된 전체 배선 한눈에 보기">
+          ✨ 전체 완성 보기
+        </button>
+        <button id="btn-reset-cam" class="chip" title="카메라 초기화 (R)">
+          ↺ 시점 초기화
+        </button>
+        <button id="btn-calibrate" class="chip" title="GLB 모델 미세 정렬">
+          ⚙ 모델 정렬
+        </button>
+      </div>
+    </header>
+
+    <!-- Visual check cheat sheet overlay -->
+    <aside id="inspect-panel" class="inspect-panel hidden">
+      <div class="inspect-title">ESP32-C3 빠른 육안 점검 치트키</div>
+      <div class="inspect-row">
+        <span class="row-label">위쪽 (a29~a23)</span>
+        <span class="pin-seq">검 · 빨 · 노 · 보 · 주 · 흰 · 파</span>
+        <span class="row-note">a30 비움</span>
+      </div>
+      <div class="inspect-row">
+        <span class="row-label">아래쪽 (g30~g23)</span>
+        <span class="pin-seq">흰 · 초 · 보 · [2칸 비움] · 파 · 초 · 노</span>
+        <span class="row-note">g27, g26 비움</span>
+      </div>
+    </aside>
+
+    <!-- Optional GLB calibration drawer -->
+    <aside id="calibrate-panel" class="calibrate-panel hidden">
+      <div class="cal-header">
+        <strong>부품 미세 정렬 (mm)</strong>
+        <button id="btn-cal-copy" class="mini-btn">JSON 복사</button>
+      </div>
+      <select id="cal-part">
+        <option value="esp32">ESP32-C3 SuperMini</option>
+        <option value="mpu6050">MPU-6050</option>
+        <option value="lcd">ST7735S LCD</option>
+        <option value="buzzer">MH-FMD 부저</option>
+      </select>
+      <label>X <input id="cal-x" type="range" min="-50" max="50" step="0.5" /><span id="val-x">0</span></label>
+      <label>Y <input id="cal-y" type="range" min="0" max="30" step="0.5" /><span id="val-y">0</span></label>
+      <label>Z <input id="cal-z" type="range" min="-60" max="40" step="0.5" /><span id="val-z">0</span></label>
+      <label>회전Y <input id="cal-ry" type="range" min="-180" max="180" step="15" /><span id="val-ry">0°</span></label>
+    </aside>
+
+    <!-- Bottom step guide card -->
+    <section class="hud-bottom">
+      <div class="progress-bar"><div id="progress-fill"></div></div>
+      <div class="step-card">
+        <div class="step-meta">
+          <span id="step-group" class="badge">0. 부품 배치</span>
+          <span id="step-counter" class="counter">1 / 30</span>
+          <select id="step-select" aria-label="단계 바로가기"></select>
+        </div>
+
+        <div class="step-body">
+          <div class="title-row">
+            <span id="wire-swatch" class="swatch hidden"></span>
+            <h2 id="step-title">로딩 중...</h2>
+          </div>
+          <p id="step-desc" class="step-desc"></p>
+          <p id="step-tip" class="step-tip"></p>
+        </div>
+
+        <div class="step-controls">
+          <button id="btn-prev" class="nav-btn">← 이전</button>
+          <button id="btn-play" class="nav-btn secondary">▶ 자동 재생</button>
+          <button id="btn-next" class="nav-btn primary">다음 →</button>
+          <label class="toggle-focus">
+            <input id="chk-focus" type="checkbox" checked />
+            자동 카메라 이동
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
