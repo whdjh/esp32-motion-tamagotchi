@@ -2,11 +2,14 @@
 .pio/
 .vscode/
 
-# Local custom sprites (not committed)
-assets/raw/*
-!assets/raw/.gitkeep
-firmware/src/sprites.h
-
 # Python
 __pycache__/
 *.pyc
+
+# 내 그림 (개인 소장용, 공개 저장소에 올리지 않음)
+assets/raw/*
+!assets/raw/.gitkeep
+
+# 빌드 때 자동으로 만들어지는 파일
+firmware/src/gen/
+assets/fonts/
