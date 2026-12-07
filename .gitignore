@@ -13,3 +13,7 @@ assets/raw/*
 # 빌드 때 자동으로 만들어지는 파일
 firmware/src/gen/
 assets/fonts/
+
+# 개인 전용 비공개 확장
+etc/
+lang/*.local.txt
