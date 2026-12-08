@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   BB_HEIGHT,
+  BUZZER_HEADER_TOP,
+  BUZZER_PCB_Y,
   MODEL_TRANSFORMS,
   PITCH,
   WIRE_COLORS,
@@ -12,14 +15,79 @@ import {
 
 const loader = new GLTFLoader();
 
+// ---------------------------------------------------------------------------
+// Shared materials (PBR values tuned for the RoomEnvironment IBL in main.js)
+// ---------------------------------------------------------------------------
+const MAT = {
+  gold: new THREE.MeshStandardMaterial({ color: 0xe2b65c, metalness: 1, roughness: 0.26 }),
+  tin: new THREE.MeshStandardMaterial({ color: 0xd9dce0, metalness: 1, roughness: 0.3 }),
+  solder: new THREE.MeshStandardMaterial({ color: 0xe6e8ea, metalness: 1, roughness: 0.18 }),
+  blackPlastic: new THREE.MeshStandardMaterial({ color: 0x1f2126, roughness: 0.5 }),
+  icBody: new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.38 }),
+  whitePlastic: new THREE.MeshStandardMaterial({ color: 0xf2f1ec, roughness: 0.45 }),
+  ceramic: new THREE.MeshStandardMaterial({ color: 0xc8a577, roughness: 0.5 }),
+};
+
+function pcbMaterial(color) {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.55,
+    metalness: 0,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.32,
+  });
+}
+
+function mesh(geo, mat, { cast = true, receive = true } = {}) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = cast;
+  m.receiveShadow = receive;
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// GLB loading + material upgrade
+// The converted CAD files only ship flat colours with the same default
+// (metalness 0.18 / roughness 0.55) on every surface, so metal looks like grey
+// plastic. Re-classify each material by colour and give it proper PBR values.
+// ---------------------------------------------------------------------------
+const _hsl = { h: 0, s: 0, l: 0 };
+const upgradedCache = new Map();
+
+function upgradeMaterial(src) {
+  if (upgradedCache.has(src.uuid)) return upgradedCache.get(src.uuid);
+  const color = src.color ? src.color.clone() : new THREE.Color(0x888888);
+  color.getHSL(_hsl, THREE.SRGBColorSpace);
+  const { h, s, l } = _hsl;
+
+  let mat;
+  if (s > 0.5 && h > 0.03 && h < 0.16) {
+    mat = MAT.gold; // copper/gold pads and pins
+  } else if (s < 0.15 && l > 0.55) {
+    mat = MAT.tin; // tinned legs, metal covers, SMD terminations
+  } else if (s < 0.15) {
+    mat = new THREE.MeshStandardMaterial({
+      color: l < 0.15 ? new THREE.Color(0x1f2126) : color,
+      roughness: 0.48,
+      metalness: 0,
+    });
+  } else {
+    mat = pcbMaterial(color); // coloured solder mask
+  }
+  upgradedCache.set(src.uuid, mat);
+  return mat;
+}
+
 async function loadGLB(url) {
   try {
     const gltf = await loader.loadAsync(url);
     gltf.scene.traverse((obj) => {
-      if (obj.isMesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
+      if (!obj.isMesh) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      obj.material = Array.isArray(obj.material)
+        ? obj.material.map(upgradeMaterial)
+        : upgradeMaterial(obj.material);
     });
     return gltf.scene;
   } catch {
@@ -47,281 +115,541 @@ function normalizeModel(model, rot = [0, 0, 0]) {
   return wrapper;
 }
 
-// High-resolution 400-hole breadboard top surface texture (85mm x 55mm)
-function makeBreadboardTopTexture() {
-  const W = 1700;
-  const H = 1100;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-
-  // Convert mm (-42.5..42.5, -27.5..27.5) to canvas pixels
-  const px = (x) => ((x + 42.5) / 85) * W;
-  const pz = (z) => ((z + 27.5) / 55) * H;
-
-  // Matte off-white ABS body
-  ctx.fillStyle = '#f3f1ea';
-  ctx.fillRect(0, 0, W, H);
-
-  // Center DIP channel groove
-  ctx.fillStyle = '#e2dfd5';
-  ctx.fillRect(px(-40), pz(-2.0), (80 / 85) * W, (4.0 / 55) * H);
-
-  // Power rail colored stripes
-  const drawRailLine = (zMm, color) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(px(colX(2) - 1), pz(zMm));
-    ctx.lineTo(px(colX(29) + 1), pz(zMm));
-    ctx.stroke();
-  };
-  drawRailLine(rowZ('top-') - 1.35, '#2563eb');
-  drawRailLine(rowZ('top+') + 1.35, '#dc2626');
-  drawRailLine(rowZ('bot+') - 1.35, '#dc2626');
-  drawRailLine(rowZ('bot-') + 1.35, '#2563eb');
-
-  // Rail +/- labels
-  ctx.font = 'bold 28px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#2563eb';
-  ctx.fillText('-', px(colX(1) - 1.6), pz(rowZ('top-')));
-  ctx.fillText('-', px(colX(1) - 1.6), pz(rowZ('bot-')));
-  ctx.fillStyle = '#dc2626';
-  ctx.fillText('+', px(colX(1) - 1.6), pz(rowZ('top+')));
-  ctx.fillText('+', px(colX(1) - 1.6), pz(rowZ('bot+')));
-
-  // Draw square sockets
-  const drawHole = (xMm, zMm) => {
-    const s = 18;
-    ctx.fillStyle = '#2b2d31';
-    ctx.fillRect(px(xMm) - s / 2, pz(zMm) - s / 2, s, s);
-    ctx.strokeStyle = '#c5c1b6';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(px(xMm) - s / 2, pz(zMm) - s / 2, s, s);
-  };
-
-  // Main 30x10 matrix
-  const mainRows = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
-  for (let col = 1; col <= 30; col++) {
-    for (const r of mainRows) drawHole(colX(col), rowZ(r));
-  }
-
-  // Power rail holes (5 groups of 5 holes = 25 per rail)
-  for (let g = 0; g < 5; g++) {
-    for (let i = 0; i < 5; i++) {
-      const col = 2 + g * 6 + i;
-      if (col > 29) continue;
-      for (const r of ['top-', 'top+', 'bot+', 'bot-']) {
-        drawHole(colX(col), rowZ(r));
-      }
-    }
-  }
-
-  // Row letters (a~j) on both sides
-  ctx.fillStyle = '#64748b';
-  ctx.font = 'bold 22px monospace';
-  for (const r of mainRows) {
-    ctx.fillText(r, px(colX(1) - 2.6), pz(rowZ(r)));
-    ctx.fillText(r, px(colX(30) + 2.6), pz(rowZ(r)));
-  }
-
-  // Column numbers (1, 5, 10, 15, 20, 25, 30)
-  ctx.font = 'bold 20px monospace';
-  for (const col of [1, 5, 10, 15, 20, 25, 30]) {
-    ctx.fillText(String(col), px(colX(col)), pz(rowZ('a') - 2.0));
-    ctx.fillText(String(col), px(colX(col)), pz(rowZ('j') + 2.0));
-  }
-
+function canvasTexture(canvas) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
 }
 
-// Helper: row of gold male pin headers pointing downward into breadboard
-function makePinRow(count, yTop, length = 5.5) {
-  const group = new THREE.Group();
-  const pinGeo = new THREE.BoxGeometry(0.64, length, 0.64);
-  const pinMat = new THREE.MeshStandardMaterial({
-    color: 0xd4af37,
-    metalness: 0.85,
-    roughness: 0.25,
-  });
-  const plasticGeo = new THREE.BoxGeometry(count * PITCH, 2.5, 2.5);
-  const plasticMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.6 });
-  const plastic = new THREE.Mesh(plasticGeo, plasticMat);
-  plastic.position.y = yTop - 1.25;
-  group.add(plastic);
+// ---------------------------------------------------------------------------
+// 1. Breadboard (procedural: rounded ABS body + high-res printed/bumped top)
+// ---------------------------------------------------------------------------
+const BB_W = 85;
+const BB_D = 55;
+const BB_R = 1.4;
 
+function makeBreadboardTopTextures(w, d) {
+  const S = 24; // px per mm
+  const W = Math.round(w * S);
+  const H = Math.round(d * S);
+  const px = (x) => (x + w / 2) * S;
+  const pz = (z) => (z + d / 2) * S;
+
+  const color = document.createElement('canvas');
+  color.width = W;
+  color.height = H;
+  const c = color.getContext('2d');
+
+  const bump = document.createElement('canvas');
+  bump.width = W;
+  bump.height = H;
+  const b = bump.getContext('2d');
+
+  // Body
+  c.fillStyle = '#f5f4ef';
+  c.fillRect(0, 0, W, H);
+  b.fillStyle = '#ffffff';
+  b.fillRect(0, 0, W, H);
+
+  // Center DIP channel (recessed groove)
+  const gx = px(colX(1) - 2.2);
+  const gw = px(colX(30) + 2.2) - gx;
+  c.fillStyle = '#e4e1d8';
+  c.fillRect(gx, pz(-1.6), gw, 3.2 * S);
+  b.fillStyle = '#6a6a6a';
+  b.fillRect(gx, pz(-1.6), gw, 3.2 * S);
+
+  // Power rail stripes
+  const railLine = (zMm, col) => {
+    c.strokeStyle = col;
+    c.lineWidth = 0.45 * S;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(px(colX(2) - 1.2), pz(zMm));
+    c.lineTo(px(colX(29) + 1.2), pz(zMm));
+    c.stroke();
+  };
+  railLine(rowZ('top-') - 1.4, '#3b6fe0');
+  railLine(rowZ('top+') + 1.4, '#e0464b');
+  railLine(rowZ('bot+') - 1.4, '#e0464b');
+  railLine(rowZ('bot-') + 1.4, '#3b6fe0');
+
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = `700 ${Math.round(1.9 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  const railSign = (sign, row, col) => {
+    c.fillStyle = col;
+    c.fillText(sign, px(colX(1) - 1.4), pz(rowZ(row)));
+    c.fillText(sign, px(colX(30) + 1.4), pz(rowZ(row)));
+  };
+  railSign('−', 'top-', '#3b6fe0');
+  railSign('+', 'top+', '#e0464b');
+  railSign('+', 'bot+', '#e0464b');
+  railSign('−', 'bot-', '#3b6fe0');
+
+  // Sockets: chamfered opening + dark square contact
+  const hole = (xMm, zMm) => {
+    const x = px(xMm);
+    const z = pz(zMm);
+    const outer = 1.55 * S;
+    const inner = 0.92 * S;
+    const grad = c.createLinearGradient(x - outer / 2, z - outer / 2, x + outer / 2, z + outer / 2);
+    grad.addColorStop(0, '#c9c5ba');
+    grad.addColorStop(1, '#e9e6de');
+    c.fillStyle = grad;
+    c.fillRect(x - outer / 2, z - outer / 2, outer, outer);
+    c.fillStyle = '#26272b';
+    c.fillRect(x - inner / 2, z - inner / 2, inner, inner);
+
+    const bg = b.createRadialGradient(x, z, inner * 0.3, x, z, outer * 0.75);
+    bg.addColorStop(0, '#000000');
+    bg.addColorStop(0.55, '#3a3a3a');
+    bg.addColorStop(1, '#ffffff');
+    b.fillStyle = bg;
+    b.fillRect(x - outer / 2, z - outer / 2, outer, outer);
+  };
+
+  const mainRows = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+  for (let col = 1; col <= 30; col++) {
+    for (const r of mainRows) hole(colX(col), rowZ(r));
+  }
+  // Power rails: 5 groups of 5 holes
+  for (let g = 0; g < 5; g++) {
+    for (let i = 0; i < 5; i++) {
+      const col = 2 + g * 6 + i;
+      if (col > 29) continue;
+      for (const r of ['top-', 'top+', 'bot+', 'bot-']) hole(colX(col), rowZ(r));
+    }
+  }
+
+  // Row letters + column numbers (moulded grey print)
+  c.fillStyle = '#9aa0a8';
+  c.font = `600 ${Math.round(1.25 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  for (const r of mainRows) {
+    c.fillText(r, px(colX(1) - 2.2), pz(rowZ(r)));
+    c.fillText(r, px(colX(30) + 2.2), pz(rowZ(r)));
+  }
+  c.font = `600 ${Math.round(1.15 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  for (let col = 1; col <= 30; col++) {
+    if (col !== 1 && col % 5 !== 0) continue;
+    c.fillText(String(col), px(colX(col)), pz(rowZ('a') - 1.75));
+    c.fillText(String(col), px(colX(col)), pz(rowZ('j') + 1.75));
+  }
+
+  const bumpTex = new THREE.CanvasTexture(bump);
+  bumpTex.anisotropy = 8;
+  return { map: canvasTexture(color), bumpMap: bumpTex };
+}
+
+function makeBreadboard() {
+  const group = new THREE.Group();
+  const body = mesh(
+    new RoundedBoxGeometry(BB_W, BB_HEIGHT, BB_D, 4, BB_R),
+    new THREE.MeshStandardMaterial({ color: 0xf5f4ef, roughness: 0.72 })
+  );
+  body.position.y = BB_HEIGHT / 2;
+  group.add(body);
+
+  const topW = BB_W - BB_R * 2;
+  const topD = BB_D - BB_R * 2;
+  const { map, bumpMap } = makeBreadboardTopTextures(topW, topD);
+  const top = mesh(
+    new THREE.PlaneGeometry(topW, topD),
+    new THREE.MeshStandardMaterial({ map, bumpMap, bumpScale: 1.5, roughness: 0.72 }),
+    { cast: false }
+  );
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = BB_HEIGHT + 0.015;
+  group.add(top);
+  return group;
+}
+
+// ---------------------------------------------------------------------------
+// Pin headers (2.54 mm, individual black spacers + gold pins)
+// ---------------------------------------------------------------------------
+const PIN_GEO_CACHE = new Map();
+function pinGeo(length) {
+  if (!PIN_GEO_CACHE.has(length)) PIN_GEO_CACHE.set(length, new THREE.BoxGeometry(0.64, length, 0.64));
+  return PIN_GEO_CACHE.get(length);
+}
+const SPACER_GEO = new RoundedBoxGeometry(PITCH - 0.06, 2.5, 2.5, 2, 0.28);
+
+// Spacer top sits at yTop; pins run `length` below it and `above` above it
+// (`above` = PCB thickness + the short end that sticks out of the solder joint).
+function makePinRow(count, yTop, length = 5.5, above = 0) {
+  const group = new THREE.Group();
+  const total = length + above;
   for (let i = 0; i < count; i++) {
-    const pin = new THREE.Mesh(pinGeo, pinMat);
-    pin.position.set((i - (count - 1) / 2) * PITCH, yTop - length / 2, 0);
-    group.add(pin);
+    const x = (i - (count - 1) / 2) * PITCH;
+    const spacer = mesh(SPACER_GEO, MAT.blackPlastic);
+    spacer.position.set(x, yTop - 1.25, 0);
+    spacer.userData.kind = 'spacer';
+    const pin = mesh(pinGeo(total), MAT.gold);
+    pin.userData.kind = 'pin';
+    pin.position.set(x, yTop + (above - length) / 2, 0);
+    group.add(spacer, pin);
   }
   return group;
 }
 
-// Detailed 0.96" ST7735S IPS LCD fallback (used when st7735s_096.glb is not present)
+const PAD_GEO = new THREE.RingGeometry(0.5, 0.95, 28);
+const FILLET_GEO = new THREE.CylinderGeometry(0.34, 0.82, 0.6, 20);
+
+// Solder joints (optional gold pad + shiny solder cone) on a PCB surface at y.
+// flip = true puts the joint on the underside (for headers mounted pointing up).
+function makeSolderJoints(points, y, { pads = true, flip = false } = {}) {
+  const group = new THREE.Group();
+  const dir = flip ? -1 : 1;
+  for (const [x, z] of points) {
+    if (pads) {
+      const pad = mesh(PAD_GEO, MAT.gold, { cast: false });
+      pad.rotation.x = dir * -Math.PI / 2;
+      pad.position.set(x, y + dir * 0.01, z);
+      group.add(pad);
+    }
+    const fillet = mesh(FILLET_GEO, MAT.solder);
+    fillet.userData.kind = 'solder';
+    if (flip) fillet.rotation.x = Math.PI;
+    fillet.position.set(x, y + dir * 0.3, z);
+    group.add(fillet);
+  }
+  return group;
+}
+
+const rowPoints = (count, fixed, axis = 'x') =>
+  Array.from({ length: count }, (_, i) => {
+    const v = (i - (count - 1) / 2) * PITCH;
+    return axis === 'x' ? [v, fixed] : [fixed, v];
+  });
+
+// ---------------------------------------------------------------------------
+// 2. ESP32-C3 SuperMini (procedural, 22.5 x 18 mm)
+// Local frame: header pins centred on x = 0, rows at z = ±7.62, USB-C faces +X,
+// PCB bottom at y = 0.
+// ---------------------------------------------------------------------------
+const ESP_TOP_LABELS = ['0', '1', '2', '3', '4', '3.3', 'G', '5V']; // cols 23 → 30 (row b)
+const ESP_BOT_LABELS = ['21', '20', '10', '9', '8', '7', '6', '5']; // cols 23 → 30 (row f)
+
+function makeEspSilkTexture(w, d, offsetX) {
+  const S = 40;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * S);
+  canvas.height = Math.round(d * S);
+  const ctx = canvas.getContext('2d');
+  const px = (x) => (x - offsetX + w / 2) * S;
+  const pz = (z) => (z + d / 2) * S;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.round(1.1 * S)}px "Helvetica Neue", Arial, sans-serif`;
+
+  for (let i = 0; i < 8; i++) {
+    const x = (i - 3.5) * PITCH;
+    ctx.fillText(ESP_TOP_LABELS[i], px(x), pz(-5.85));
+    ctx.fillText(ESP_BOT_LABELS[i], px(x), pz(5.85));
+  }
+
+  // Button labels + board outline marks
+  ctx.font = `700 ${Math.round(0.7 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  ctx.fillText('BOOT', px(3.6), pz(-2.25));
+  ctx.fillText('RST', px(3.6), pz(2.25));
+  ctx.font = `600 ${Math.round(0.85 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  ctx.save();
+  ctx.translate(px(-6.4), pz(0));
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('C3 SuperMini', 0, 0);
+  ctx.restore();
+
+  ctx.lineWidth = 0.12 * S;
+  ctx.strokeRect(px(-5.6), pz(-3.0), 5.6 * S, 6.0 * S); // chip courtyard
+  return canvasTexture(canvas);
+}
+
+function makeChipTopTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#2a2d33';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#7d828b';
+  ctx.textAlign = 'center';
+  ctx.font = '700 40px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('ESP32-C3', 128, 110);
+  ctx.font = '600 30px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('FH4', 128, 156);
+  ctx.beginPath();
+  ctx.arc(34, 222, 10, 0, Math.PI * 2);
+  ctx.fill();
+  return canvasTexture(canvas);
+}
+
+function smd(group, w, h, d, x, z, bodyMat, endMat = MAT.tin, y = 1.0) {
+  const body = mesh(new THREE.BoxGeometry(w * 0.6, h, d), bodyMat);
+  body.position.set(x, y + h / 2, z);
+  group.add(body);
+  for (const s of [-1, 1]) {
+    const cap = mesh(new THREE.BoxGeometry(w * 0.2, h * 1.02, d * 1.02), endMat);
+    cap.position.set(x + s * w * 0.4, y + h / 2, z);
+    group.add(cap);
+  }
+}
+
+function makeEsp32C3() {
+  const group = new THREE.Group();
+  const L = 22.52;
+  const D = 18;
+  const T = 1.0;
+  const cx = 0.6; // board centre is shifted slightly toward the USB end
+
+  const pcb = mesh(new RoundedBoxGeometry(L, T, D, 2, 0.35), pcbMaterial(0x16181d));
+  pcb.position.set(cx, T / 2, 0);
+  group.add(pcb);
+
+  const silkW = L - 0.8;
+  const silkD = D - 0.8;
+  const silk = mesh(
+    new THREE.PlaneGeometry(silkW, silkD),
+    new THREE.MeshStandardMaterial({ map: makeEspSilkTexture(silkW, silkD, cx), transparent: true, roughness: 0.6 }),
+    { cast: false }
+  );
+  silk.rotation.x = -Math.PI / 2;
+  silk.position.set(cx, T + 0.006, 0);
+  group.add(silk);
+
+  // Pads + solder joints for the 16 header pins
+  group.add(makeSolderJoints([...rowPoints(8, -7.62), ...rowPoints(8, 7.62)], T));
+
+  // ESP32-C3 QFN with laser marking
+  const chipTop = new THREE.MeshStandardMaterial({ map: makeChipTopTexture(), roughness: 0.38 });
+  const chip = mesh(new THREE.BoxGeometry(5, 0.85, 5), [
+    MAT.icBody, MAT.icBody, chipTop, MAT.icBody, MAT.icBody, MAT.icBody,
+  ]);
+  chip.position.set(-2.8, T + 0.425, 0);
+  group.add(chip);
+
+  // 40 MHz crystal (metal can) next to the chip
+  const xtal = mesh(new RoundedBoxGeometry(3.2, 0.8, 2.5, 2, 0.2), MAT.tin);
+  xtal.position.set(-2.8, T + 0.4, 4.4);
+  group.add(xtal);
+
+  // Ceramic chip antenna at the far end
+  smd(group, 2.0, 1.1, 5.4, -9.0, 0, new THREE.MeshStandardMaterial({ color: 0x2d3a52, roughness: 0.35 }));
+
+  // LDO regulator (SOT-23-5)
+  const ldo = mesh(new THREE.BoxGeometry(1.6, 1.0, 2.9), MAT.icBody);
+  ldo.position.set(3.6, T + 0.5, 0);
+  group.add(ldo);
+  for (const s of [-1, 1]) {
+    for (const z of [-0.95, 0, 0.95]) {
+      if (s > 0 && z === 0) continue;
+      const leg = mesh(new THREE.BoxGeometry(0.6, 0.15, 0.4), MAT.tin);
+      leg.position.set(3.6 + s * 1.05, T + 0.08, z);
+      group.add(leg);
+    }
+  }
+
+  // BOOT / RST tactile buttons
+  for (const z of [-4.0, 4.0]) {
+    const base = mesh(new RoundedBoxGeometry(3.0, 0.9, 2.4, 2, 0.15), MAT.tin);
+    base.position.set(3.6, T + 0.45, z);
+    const cap = mesh(new RoundedBoxGeometry(1.5, 0.5, 1.1, 2, 0.2), MAT.whitePlastic);
+    cap.position.set(3.6, T + 1.1, z);
+    group.add(base, cap);
+  }
+
+  // Status LEDs (red = power, blue = GPIO8)
+  const led = (color, z) => {
+    const m = new THREE.MeshPhysicalMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.35,
+      roughness: 0.15,
+      clearcoat: 1,
+    });
+    smd(group, 1.6, 0.6, 0.8, 0.9, z, m, MAT.tin);
+  };
+  led(0xff3b30, -4.6);
+  led(0x2f7bff, 4.6);
+
+  // A few passives around the chip
+  const passive = new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.5 });
+  for (const [x, z] of [[0.9, -2.5], [0.9, 2.5], [0.9, 0], [-6.0, -3.7], [-6.0, 3.7], [-6.0, 0]]) {
+    smd(group, 1.0, 0.5, 0.5, x, z, passive);
+  }
+
+  // USB-C receptacle, overhanging the +X edge by ~1 mm
+  const usbX = cx + L / 2 - 7.35 / 2 + 1.0;
+  const shell = mesh(new RoundedBoxGeometry(7.35, 3.2, 8.94, 4, 1.4), MAT.tin);
+  shell.position.set(usbX, T + 1.6, 0);
+  const mouth = mesh(new RoundedBoxGeometry(0.4, 2.4, 8.1, 3, 1.0), MAT.blackPlastic, { cast: false });
+  mouth.position.set(usbX + 7.35 / 2 - 0.17, T + 1.6, 0);
+  const tongue = mesh(new THREE.BoxGeometry(0.45, 0.6, 6.4), MAT.blackPlastic, { cast: false });
+  tongue.position.set(usbX + 7.35 / 2 - 0.1, T + 1.6, 0);
+  group.add(shell, mouth, tongue);
+
+  // Headers into b23..b30 / f23..f30 (short ends poke 1.2 mm through the PCB)
+  const top = makePinRow(8, 0, 5.5, T + 1.2);
+  top.position.z = -7.62;
+  const bot = makePinRow(8, 0, 5.5, T + 1.2);
+  bot.position.z = 7.62;
+  group.add(top, bot);
+  return group;
+}
+
+// ---------------------------------------------------------------------------
+// 3. 0.96" ST7735S IPS LCD (procedural fallback when st7735s_096.glb is absent)
+// ---------------------------------------------------------------------------
 function makeLCDModule() {
   const group = new THREE.Group();
 
-  // Blue PCB (24 x 30 x 1.6 mm)
-  const pcb = new THREE.Mesh(
-    new THREE.BoxGeometry(24, 1.6, 30),
-    new THREE.MeshStandardMaterial({ color: 0x154c8a, roughness: 0.45, metalness: 0.1 })
-  );
-  pcb.castShadow = true;
-  pcb.receiveShadow = true;
+  // Pin row sits 1.3 mm from the PCB edge so the board does not cover row b
+  const pcb = mesh(new RoundedBoxGeometry(24, 1.6, 30, 2, 0.5), pcbMaterial(0x1b5fae));
+  pcb.position.z = -1.7;
   group.add(pcb);
 
-  // Black IPS glass bezel
-  const bezel = new THREE.Mesh(
-    new THREE.BoxGeometry(15.5, 1.6, 25.5),
-    new THREE.MeshStandardMaterial({ color: 0x0f1217, roughness: 0.15, metalness: 0.2 })
+  const bezel = mesh(
+    new RoundedBoxGeometry(15.5, 1.6, 25.5, 2, 0.4),
+    new THREE.MeshPhysicalMaterial({ color: 0x0d0f13, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
   );
-  bezel.position.set(0, 1.5, -1.2);
-  bezel.castShadow = true;
+  bezel.position.set(0, 1.5, -2.3);
   group.add(bezel);
 
-  // Active IPS screen with cute pixel tamagotchi preview
   const c = document.createElement('canvas');
-  c.width = 160;
-  c.height = 320;
+  c.width = 320;
+  c.height = 640;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#e8f5e9';
-  ctx.fillRect(0, 0, 160, 320);
-  ctx.fillStyle = '#a5d6a7';
-  ctx.fillRect(0, 235, 160, 85);
-  // Cute round pixel pet
-  ctx.fillStyle = '#d6803c';
+  const bg = ctx.createLinearGradient(0, 0, 0, 640);
+  bg.addColorStop(0, '#e9f4ff');
+  bg.addColorStop(1, '#d4ebff');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 320, 640);
+  ctx.fillStyle = '#b9e3a8';
+  ctx.fillRect(0, 480, 320, 160);
+  // Pet
+  ctx.fillStyle = '#ff9f43';
   ctx.beginPath();
-  ctx.arc(80, 165, 38, 0, Math.PI * 2);
+  ctx.ellipse(160, 340, 78, 72, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(62, 152, 10, 12);
-  ctx.fillRect(88, 152, 10, 12);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(65, 156, 5, 7);
-  ctx.fillRect(91, 156, 5, 7);
-  ctx.fillStyle = '#ef4444';
-  ctx.fillRect(75, 174, 10, 5);
-  ctx.fillStyle = '#334155';
-  ctx.font = 'bold 16px monospace';
+  ctx.beginPath();
+  ctx.arc(132, 322, 16, 0, Math.PI * 2);
+  ctx.arc(188, 322, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#191f28';
+  ctx.beginPath();
+  ctx.arc(136, 326, 8, 0, Math.PI * 2);
+  ctx.arc(192, 326, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ff6b6b';
+  ctx.beginPath();
+  ctx.ellipse(160, 366, 14, 9, 0, 0, Math.PI);
+  ctx.fill();
+  ctx.fillStyle = '#4e5968';
   ctx.textAlign = 'center';
-  ctx.fillText('ST7735S', 80, 38);
-  ctx.fillText('80x160 IPS', 80, 60);
+  ctx.font = '700 30px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('ST7735S', 160, 80);
+  ctx.font = '600 24px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('80×160 IPS', 160, 120);
 
-  const screenTex = new THREE.CanvasTexture(c);
-  screenTex.colorSpace = THREE.SRGBColorSpace;
-  const screen = new THREE.Mesh(
+  const screenTex = canvasTexture(c);
+  const screen = mesh(
     new THREE.PlaneGeometry(12.2, 22.8),
     new THREE.MeshStandardMaterial({
       map: screenTex,
       emissiveMap: screenTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.35,
-      roughness: 0.1,
-    })
+      emissiveIntensity: 0.45,
+      roughness: 0.08,
+    }),
+    { cast: false }
   );
   screen.rotation.x = -Math.PI / 2;
-  screen.position.set(0, 2.35, -1.0);
+  screen.position.set(0, 2.31, -2.1);
   group.add(screen);
 
-  // 8-pin header aligned to a1..a8 (south edge of PCB)
-  const pins = makePinRow(8, -0.8, 5.2);
+  const pins = makePinRow(8, -0.8, 5.2, 1.6 + 1.2);
   pins.position.set(0, 0, 12.0);
-  group.add(pins);
-
+  group.add(pins, makeSolderJoints(rowPoints(8, 12.0), 0.8));
   return group;
 }
 
-// Build all hardware components using converted CAD .glb files
+// ---------------------------------------------------------------------------
+// Tact switch: only the diagonal legs (j·h, e.g. j1-h6) go into the board; the other
+// two are bent outward so the switch is not shorted. Fold the (-x,-z) and (+x,+z) legs.
+// ---------------------------------------------------------------------------
+const TACT_BODY_BOTTOM = 2.96; // model-space height where the legs leave the body
+
+function foldTactLegs(holder) {
+  holder.updateMatrixWorld(true);
+  const legs = [];
+  holder.traverse((o) => {
+    if (!o.isMesh || o.material !== MAT.tin) return;
+    const box = new THREE.Box3().setFromObject(o);
+    if (box.max.y < TACT_BODY_BOTTOM + 0.5) legs.push({ mesh: o, center: box.getCenter(new THREE.Vector3()) });
+  });
+  for (const { mesh: leg, center } of legs) {
+    if (Math.sign(center.x) !== Math.sign(center.z)) continue; // keep j1 (-x,+z) and h6 (+x,-z)
+    const pivot = new THREE.Group();
+    pivot.position.set(center.x, TACT_BODY_BOTTOM, center.z);
+    holder.add(pivot);
+    holder.updateMatrixWorld(true);
+    pivot.attach(leg);
+    pivot.rotation.z = center.x > 0 ? Math.PI / 2 : -Math.PI / 2; // swing the leg outward
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Build every part. Each part group keeps userData.baseY for the drop-in animation.
+// ---------------------------------------------------------------------------
 export async function buildParts() {
+  const [mpuModel, lcdModel, tactModel, buzModel] = await Promise.all([
+    loadGLB('./models/mpu6050_gy521.glb'),
+    loadGLB('./models/st7735s_096.glb'),
+    loadGLB('./models/tact_12x12.glb'),
+    loadGLB('./models/buzzer_mh_fmd.glb'),
+  ]);
+
   const parts = {};
 
-  // 1. Breadboard (CAD shell + crisp 400-hole top surface overlay)
-  const bbGroup = new THREE.Group();
-  const bbModel = await loadGLB('./models/breadboard_400.glb');
-  if (bbModel) {
-    bbGroup.add(normalizeModel(bbModel, [-Math.PI / 2, 0, 0]));
-  } else {
-    const fallback = new THREE.Mesh(
-      new THREE.BoxGeometry(85, BB_HEIGHT, 55),
-      new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.7 })
-    );
-    fallback.position.y = BB_HEIGHT / 2;
-    fallback.receiveShadow = true;
-    bbGroup.add(fallback);
-  }
-  const topPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(85, 55),
-    new THREE.MeshStandardMaterial({
-      map: makeBreadboardTopTexture(),
-      roughness: 0.65,
-    })
-  );
-  topPlane.rotation.x = -Math.PI / 2;
-  topPlane.position.y = BB_HEIGHT + 0.04;
-  topPlane.receiveShadow = true;
-  bbGroup.add(topPlane);
-  parts.breadboard = bbGroup;
+  // 1. Breadboard
+  parts.breadboard = makeBreadboard();
 
-  // 2. ESP32-C3 SuperMini (CAD model + 2x8 pin headers into b23..b30 & f23..f30)
+  // 2. ESP32-C3 SuperMini
   const espGroup = new THREE.Group();
-  const espModel = await loadGLB('./models/esp32_c3_supermini.glb');
-  if (espModel) {
-    espGroup.add(espModel);
-  } else {
-    const pcb = new THREE.Mesh(
-      new THREE.BoxGeometry(22.5, 1.6, 18),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b })
-    );
-    espGroup.add(pcb);
-  }
-  const espTopPins = makePinRow(8, 0, 5.5);
-  espTopPins.position.set(-1.4, 0, -7.62);
-  const espBotPins = makePinRow(8, 0, 5.5);
-  espBotPins.position.set(-1.4, 0, 7.62);
-  espGroup.add(espTopPins, espBotPins);
+  espGroup.add(makeEsp32C3());
   applyTransform(espGroup, 'esp32');
   parts.esp32 = espGroup;
 
   // 3. GY-521 MPU-6050 (CAD model + 8-pin header into a14..a21)
   const mpuGroup = new THREE.Group();
-  const mpuModel = await loadGLB('./models/mpu6050_gy521.glb');
-  if (mpuModel) {
-    mpuGroup.add(mpuModel);
-  }
-  const mpuPins = makePinRow(8, 0, 5.5);
+  if (mpuModel) mpuGroup.add(mpuModel);
+  const mpuPins = makePinRow(8, 0, 5.5, 1.0 + 1.2); // GY-521 PCB is 1.0 mm thick
   mpuPins.rotation.y = Math.PI / 2;
   mpuPins.position.set(-6.5, 0, 0);
   mpuGroup.add(mpuPins);
+  if (mpuModel) mpuGroup.add(makeSolderJoints(rowPoints(8, -6.5, 'z'), 1.0, { pads: false }));
   applyTransform(mpuGroup, 'mpu6050');
   parts.mpu6050 = mpuGroup;
 
-  // 4. 0.96" ST7735S IPS LCD (loads .glb if present, else detailed accurate module)
+  // 4. ST7735S LCD
   const lcdGroup = new THREE.Group();
-  const lcdModel = await loadGLB('./models/st7735s_096.glb');
   lcdGroup.add(lcdModel || makeLCDModule());
   applyTransform(lcdGroup, 'lcd');
   parts.lcd = lcdGroup;
 
-  // 5. 3x 12x12mm Tactile Switches (CAD model cloned for C, B, A)
+  // 5. 3x 12x12mm tactile switches (C, B, A)
   const buttonsGroup = new THREE.Group();
-  const tactModel = await loadGLB('./models/tact_12x12.glb');
-  const btnKeys = ['btnC', 'btnB', 'btnA'];
-  for (const key of btnKeys) {
+  for (const key of ['btnC', 'btnB', 'btnA']) {
     const holder = new THREE.Group();
     if (tactModel) {
       holder.add(tactModel.clone(true));
+      foldTactLegs(holder);
     } else {
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(12, 4.5, 12),
-        new THREE.MeshStandardMaterial({ color: 0x334155 })
-      );
+      const body = mesh(new RoundedBoxGeometry(12, 4.5, 12, 2, 0.6), MAT.blackPlastic);
       body.position.y = 2.25;
       holder.add(body);
     }
@@ -330,100 +658,115 @@ export async function buildParts() {
   }
   parts.buttons = buttonsGroup;
 
-  // 6. MH-FMD Active Buzzer (CAD cylinder on blue 3-pin breakout PCB)
+  // 6. MH-FMD active buzzer module resting on the desk beside the board.
+  // Upright 3-pin header: spacer on top of the PCB, solder joints underneath.
   const buzGroup = new THREE.Group();
-  const buzPcb = new THREE.Mesh(
-    new THREE.BoxGeometry(15, 1.6, 20),
-    new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45 })
-  );
-  buzPcb.position.set(26.46, BB_HEIGHT + 0.8, -42);
-  buzPcb.castShadow = true;
-  buzPcb.receiveShadow = true;
+  const buzPcb = mesh(new RoundedBoxGeometry(15, 1.6, 20, 2, 0.5), pcbMaterial(0x1d4ed8));
+  buzPcb.position.set(26.46, BUZZER_PCB_Y + 0.8, -42);
   buzGroup.add(buzPcb);
-
-  const buzPins = makePinRow(3, BB_HEIGHT + 3.0, 2.0);
+  const buzPins = makePinRow(3, BUZZER_HEADER_TOP, BUZZER_HEADER_TOP, 5.8); // stubs rest on the desk
   buzPins.position.set(26.46, 0, -34.5);
-  buzGroup.add(buzPins);
-
-  const buzModel = await loadGLB('./models/buzzer_mh_fmd.glb');
+  const buzJoints = makeSolderJoints(rowPoints(3, -34.5), BUZZER_PCB_Y, { flip: true });
+  buzJoints.position.x = 26.46;
+  buzGroup.add(buzPins, buzJoints);
   if (buzModel) {
     const normBuz = normalizeModel(buzModel, [-Math.PI / 2, 0, 0]);
-    normBuz.position.set(26.46, BB_HEIGHT + 1.6, -42.0);
+    normBuz.position.set(26.46, BUZZER_PCB_Y + 1.6, -42.0);
     buzGroup.add(normBuz);
   }
   parts.buzzer = buzGroup;
 
+  for (const p of Object.values(parts)) p.userData.baseY = p.position.y;
   return parts;
 }
 
-// Create a realistic 3D jumper wire with Dupont housings at both ends
+// ---------------------------------------------------------------------------
+// Jumper wire: Dupont housings at both ends + smooth PVC tube
+// ---------------------------------------------------------------------------
+const HOUSING_GEO = new RoundedBoxGeometry(2.3, 6.2, 2.3, 2, 0.32);
+
 export function createWireMesh(wire) {
   const group = new THREE.Group();
   const [x1, y1, z1] = holePos(wire.from);
   const [x2, y2, z2] = holePos(wire.to);
-
   const pStart = new THREE.Vector3(x1, y1, z1);
   const pEnd = new THREE.Vector3(x2, y2, z2);
   const h = wire.arc || 16;
 
-  // Dupont connector housings (vertical black sleeves)
-  const housingGeo = new THREE.BoxGeometry(2.2, 6.2, 2.2);
-  const housingMat = new THREE.MeshStandardMaterial({
-    color: 0x18181b,
-    roughness: 0.55,
-  });
-  const h1 = new THREE.Mesh(housingGeo, housingMat);
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x1c1d21, roughness: 0.5, transparent: true });
+  const h1 = mesh(HOUSING_GEO, housingMat);
   h1.position.set(x1, y1 + 3.1, z1);
-  h1.castShadow = true;
-
-  const h2 = new THREE.Mesh(housingGeo, housingMat);
+  const h2 = mesh(HOUSING_GEO, housingMat);
   h2.position.set(x2, y2 + 3.1, z2);
-  h2.castShadow = true;
 
-  // Smooth 3D arched curve rising out of the housings
   const lift1 = new THREE.Vector3(x1, y1 + 6.2, z1);
   const lift2 = new THREE.Vector3(x2, y2 + 6.2, z2);
-  const mid1 = new THREE.Vector3(
-    THREE.MathUtils.lerp(x1, x2, 0.25),
-    Math.max(y1, y2) + h,
-    THREE.MathUtils.lerp(z1, z2, 0.25)
-  );
-  const mid2 = new THREE.Vector3(
-    THREE.MathUtils.lerp(x1, x2, 0.75),
-    Math.max(y1, y2) + h,
-    THREE.MathUtils.lerp(z1, z2, 0.75)
-  );
+  const top = Math.max(y1, y2) + h;
+  const mid1 = new THREE.Vector3(THREE.MathUtils.lerp(x1, x2, 0.25), top, THREE.MathUtils.lerp(z1, z2, 0.25));
+  const mid2 = new THREE.Vector3(THREE.MathUtils.lerp(x1, x2, 0.75), top, THREE.MathUtils.lerp(z1, z2, 0.75));
 
-  const curve = new THREE.CatmullRomCurve3([lift1, mid1, mid2, lift2]);
-  const tubeGeo = new THREE.TubeGeometry(curve, 32, 0.65, 10, false);
+  const curve = new THREE.CatmullRomCurve3([lift1, mid1, mid2, lift2], false, 'centripetal');
+  const tubeGeo = new THREE.TubeGeometry(curve, 120, 0.72, 16, false);
   const baseColor = WIRE_COLORS[wire.color]?.hex ?? 0x94a3b8;
-  const tubeMat = new THREE.MeshStandardMaterial({
+  const tubeMat = new THREE.MeshPhysicalMaterial({
     color: baseColor,
-    roughness: 0.35,
-    metalness: 0.05,
+    roughness: 0.42,
+    metalness: 0,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.25,
     emissive: baseColor,
-    emissiveIntensity: 0.0,
+    emissiveIntensity: 0,
+    transparent: true,
   });
-
-  const tube = new THREE.Mesh(tubeGeo, tubeMat);
-  tube.castShadow = true;
+  const tube = mesh(tubeGeo, tubeMat);
 
   group.add(h1, h2, tube);
-  group.userData = { wire, tubeMat, pStart, pEnd };
+  group.userData = {
+    wire,
+    tubeMat,
+    housingMat,
+    tube,
+    housings: [h1, h2],
+    indexCount: tubeGeo.index.count,
+    pStart,
+    pEnd,
+  };
   return group;
 }
 
-// Pulsing ring beacon to highlight exact start/end holes of the current wire
+// Reveal progress 0..1: the tube grows from the start hole, then the end housing appears
+export function setWireReveal(wireGroup, t) {
+  const { tube, housings, indexCount } = wireGroup.userData;
+  const clamped = Math.min(1, Math.max(0, t));
+  const count = Math.floor((indexCount / 6) * clamped) * 6;
+  tube.geometry.setDrawRange(0, clamped >= 1 ? Infinity : count);
+  housings[1].visible = clamped >= 1;
+}
+
+export function setWireStyle(wireGroup, { opacity = 1, glow = 0 }) {
+  const { tubeMat, housingMat } = wireGroup.userData;
+  tubeMat.opacity = opacity;
+  housingMat.opacity = opacity;
+  tubeMat.depthWrite = opacity > 0.99;
+  housingMat.depthWrite = opacity > 0.99;
+  tubeMat.emissiveIntensity = glow;
+}
+
+// Pulsing ring beacon to highlight the exact start/end holes of the current wire
 export function createPinBeacon(colorHex) {
-  const geo = new THREE.RingGeometry(1.1, 2.0, 24);
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.9,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.visible = false;
-  return mesh;
+  const group = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.25, 1.9, 40),
+    new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(1.9, 3.2, 40),
+    new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.25, depthWrite: false })
+  );
+  halo.rotation.x = -Math.PI / 2;
+  group.add(ring, halo);
+  group.userData = { ring, halo };
+  group.visible = false;
+  return group;
 }

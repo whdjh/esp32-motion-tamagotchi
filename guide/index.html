@@ -2,98 +2,162 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ESP32 다마고치 3D 배선 교보재</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f2f4f6" />
+    <title>다마고치 배선 가이드</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
+    />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="viewport"></div>
+    <div id="viewport" aria-label="3D 배선 미리보기"></div>
 
-    <!-- Top-left title & progress -->
-    <header class="hud-top">
+    <!-- Loading -->
+    <div id="loading" class="loading" role="status">
+      <div class="loading-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      <p>부품을 준비하고 있어요</p>
+    </div>
+
+    <!-- Top bar -->
+    <header class="topbar">
       <div class="brand">
-        <h1>ESP32 Motion Tamagotchi</h1>
-        <span class="subtitle">3D 인터랙티브 배선 교보재 (총 30단계 · 24가닥)</span>
+        <div class="brand-icon" aria-hidden="true">🐣</div>
+        <div class="brand-text">
+          <h1>다마고치 배선 가이드</h1>
+          <p>ESP32-C3 · 30단계 · 점퍼선 24가닥</p>
+        </div>
       </div>
-      <div class="top-actions">
-        <button id="btn-inspect" class="chip" title="ESP32-C3 핀 색상 순서 육안 점검">
-          🔍 육안 점검 뷰
+
+      <nav class="toolbar" aria-label="보기 도구">
+        <button id="btn-show-all" class="tool" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5.6L20 9.3l-4.3 3.9 1.3 5.8L12 16l-5 3 1.3-5.8L4 9.3l5.6-.7z" /></svg>
+          <span>완성본 보기</span>
         </button>
-        <button id="btn-show-all" class="chip" title="완성된 전체 배선 한눈에 보기">
-          ✨ 전체 완성 보기
+        <button id="btn-inspect" class="tool" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></svg>
+          <span>핀 점검</span>
         </button>
-        <button id="btn-reset-cam" class="chip" title="카메라 초기화 (R)">
-          ↺ 시점 초기화
+        <button id="btn-calibrate" class="tool hidden" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
+          <span>모델 정렬</span>
         </button>
-        <button id="btn-calibrate" class="chip" title="GLB 모델 미세 정렬">
-          ⚙ 모델 정렬
+        <button id="btn-reset-cam" class="tool icon-only" type="button" aria-label="시점 처음으로 (R)" title="시점 처음으로 (R)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" /><path d="M4 4v4.5h4.5" /></svg>
         </button>
-      </div>
+      </nav>
     </header>
 
-    <!-- Visual check cheat sheet overlay -->
-    <aside id="inspect-panel" class="inspect-panel hidden">
-      <div class="inspect-title">ESP32-C3 빠른 육안 점검 치트키</div>
-      <div class="inspect-row">
-        <span class="row-label">위쪽 (a29~a23)</span>
-        <span class="pin-seq">검 · 빨 · 노 · 보 · 주 · 흰 · 파</span>
-        <span class="row-note">a30 비움</span>
+    <!-- Pin colour check (data-driven) -->
+    <aside id="inspect-panel" class="float-card inspect-panel hidden" aria-labelledby="inspect-title">
+      <div class="float-card-head">
+        <h3 id="inspect-title">ESP32-C3 핀 색상 순서</h3>
+        <button id="btn-inspect-close" class="icon-btn" type="button" aria-label="닫기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
       </div>
-      <div class="inspect-row">
-        <span class="row-label">아래쪽 (g30~g23)</span>
-        <span class="pin-seq">흰 · 초 · 보 · [2칸 비움] · 파 · 초 · 노</span>
-        <span class="row-note">g27, g26 비움</span>
-      </div>
+      <p class="float-card-desc">완성한 보드와 색 순서가 같은지 눈으로 비교해 보세요.</p>
+      <div id="inspect-rows"></div>
     </aside>
 
-    <!-- Optional GLB calibration drawer -->
-    <aside id="calibrate-panel" class="calibrate-panel hidden">
-      <div class="cal-header">
-        <strong>부품 미세 정렬 (mm)</strong>
-        <button id="btn-cal-copy" class="mini-btn">JSON 복사</button>
+    <!-- Dev-only GLB calibration drawer (?dev=1) -->
+    <aside id="calibrate-panel" class="float-card calibrate-panel hidden" aria-labelledby="cal-title">
+      <div class="float-card-head">
+        <h3 id="cal-title">부품 미세 정렬 (mm)</h3>
+        <button id="btn-cal-copy" class="chip-btn" type="button">JSON 복사</button>
       </div>
-      <select id="cal-part">
+      <select id="cal-part" class="field">
         <option value="esp32">ESP32-C3 SuperMini</option>
         <option value="mpu6050">MPU-6050</option>
         <option value="lcd">ST7735S LCD</option>
         <option value="buzzer">MH-FMD 부저</option>
       </select>
-      <label>X <input id="cal-x" type="range" min="-50" max="50" step="0.5" /><span id="val-x">0</span></label>
-      <label>Y <input id="cal-y" type="range" min="0" max="30" step="0.5" /><span id="val-y">0</span></label>
-      <label>Z <input id="cal-z" type="range" min="-60" max="40" step="0.5" /><span id="val-z">0</span></label>
-      <label>회전Y <input id="cal-ry" type="range" min="-180" max="180" step="15" /><span id="val-ry">0°</span></label>
+      <label class="slider">X <input id="cal-x" type="range" min="-50" max="50" step="0.5" /><output id="val-x">0</output></label>
+      <label class="slider">Y <input id="cal-y" type="range" min="0" max="30" step="0.5" /><output id="val-y">0</output></label>
+      <label class="slider">Z <input id="cal-z" type="range" min="-60" max="40" step="0.5" /><output id="val-z">0</output></label>
+      <label class="slider">회전 <input id="cal-ry" type="range" min="-180" max="180" step="15" /><output id="val-ry">0°</output></label>
     </aside>
 
-    <!-- Bottom step guide card -->
-    <section class="hud-bottom">
-      <div class="progress-bar"><div id="progress-fill"></div></div>
-      <div class="step-card">
-        <div class="step-meta">
-          <span id="step-group" class="badge">0. 부품 배치</span>
-          <span id="step-counter" class="counter">1 / 30</span>
-          <select id="step-select" aria-label="단계 바로가기"></select>
+    <!-- Step sheet: left card on desktop, bottom sheet on mobile -->
+    <section id="sheet" class="sheet" aria-label="배선 단계">
+      <div class="sheet-progress">
+        <div class="progress-head">
+          <span class="progress-count"><strong id="step-num">1</strong><span id="step-total"> / 30</span></span>
+          <button id="btn-list" class="text-btn" type="button" aria-haspopup="dialog">
+            전체 단계
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
         </div>
+        <div class="progress-track" aria-hidden="true"><div id="progress-fill"></div></div>
+      </div>
 
-        <div class="step-body">
-          <div class="title-row">
-            <span id="wire-swatch" class="swatch hidden"></span>
-            <h2 id="step-title">로딩 중...</h2>
+      <div id="step-content" class="step" aria-live="polite">
+        <p id="step-eyebrow" class="eyebrow"></p>
+        <h2 id="step-title" class="step-title">잠시만 기다려 주세요</h2>
+
+        <div id="route" class="route hidden">
+          <div class="route-end">
+            <span class="route-dot from" aria-hidden="true"></span>
+            <div>
+              <strong id="route-from"></strong>
+              <small id="route-from-sub"></small>
+            </div>
           </div>
-          <p id="step-desc" class="step-desc"></p>
-          <p id="step-tip" class="step-tip"></p>
+          <div class="route-wire" aria-hidden="true"><span id="route-line"></span></div>
+          <div class="route-end">
+            <span class="route-dot to" aria-hidden="true"></span>
+            <div>
+              <strong id="route-to"></strong>
+              <small id="route-to-sub"></small>
+            </div>
+          </div>
+          <div class="route-meta">
+            <span id="route-swatch" class="swatch" aria-hidden="true"></span>
+            <span id="route-wire-name"></span>
+          </div>
         </div>
 
-        <div class="step-controls">
-          <button id="btn-prev" class="nav-btn">← 이전</button>
-          <button id="btn-play" class="nav-btn secondary">▶ 자동 재생</button>
-          <button id="btn-next" class="nav-btn primary">다음 →</button>
-          <label class="toggle-focus">
-            <input id="chk-focus" type="checkbox" checked />
-            자동 카메라 이동
-          </label>
+        <p id="step-desc" class="step-desc"></p>
+
+        <div id="step-tip" class="callout">
+          <span id="tip-icon" class="callout-icon" aria-hidden="true">💡</span>
+          <p id="tip-text"></p>
         </div>
       </div>
+
+      <div class="cta">
+        <button id="btn-prev" class="btn btn-weak" type="button">이전</button>
+        <button id="btn-next" class="btn btn-primary" type="button">다음</button>
+      </div>
+
+      <div class="sheet-foot">
+        <button id="btn-play" class="text-btn small" type="button">
+          <svg id="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" /></svg>
+          <svg id="ico-pause" class="hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+          <span id="play-label">자동 재생</span>
+        </button>
+        <label class="switch">
+          <span>카메라 따라가기</span>
+          <input id="chk-focus" type="checkbox" role="switch" checked />
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
     </section>
+
+    <!-- Step list dialog -->
+    <div id="list-overlay" class="overlay hidden">
+      <div class="list-sheet" role="dialog" aria-modal="true" aria-labelledby="list-title">
+        <div class="list-head">
+          <h3 id="list-title">전체 단계</h3>
+          <button id="btn-list-close" class="icon-btn" type="button" aria-label="닫기">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div id="step-list" class="list-body"></div>
+      </div>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
