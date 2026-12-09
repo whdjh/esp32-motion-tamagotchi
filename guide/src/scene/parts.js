@@ -18,7 +18,7 @@ const loader = new GLTFLoader();
 // ---------------------------------------------------------------------------
 // Shared materials (PBR values tuned for the RoomEnvironment IBL in main.js)
 // ---------------------------------------------------------------------------
-const MAT = {
+export const MAT = {
   gold: new THREE.MeshStandardMaterial({ color: 0xe2b65c, metalness: 1, roughness: 0.26 }),
   tin: new THREE.MeshStandardMaterial({ color: 0xd9dce0, metalness: 1, roughness: 0.3 }),
   solder: new THREE.MeshStandardMaterial({ color: 0xe6e8ea, metalness: 1, roughness: 0.18 }),
@@ -28,7 +28,7 @@ const MAT = {
   ceramic: new THREE.MeshStandardMaterial({ color: 0xc8a577, roughness: 0.5 }),
 };
 
-function pcbMaterial(color) {
+export function pcbMaterial(color) {
   return new THREE.MeshPhysicalMaterial({
     color,
     roughness: 0.55,
@@ -38,7 +38,7 @@ function pcbMaterial(color) {
   });
 }
 
-function mesh(geo, mat, { cast = true, receive = true } = {}) {
+export function mesh(geo, mat, { cast = true, receive = true } = {}) {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = cast;
   m.receiveShadow = receive;
@@ -78,7 +78,7 @@ function upgradeMaterial(src) {
   return mat;
 }
 
-async function loadGLB(url) {
+export async function loadGLB(url) {
   try {
     const gltf = await loader.loadAsync(url);
     gltf.scene.traverse((obj) => {
@@ -104,7 +104,7 @@ function applyTransform(obj, key) {
 }
 
 // Rotate CAD mesh into Y-up orientation, then center X/Z at 0 and rest bottom at Y=0
-function normalizeModel(model, rot = [0, 0, 0]) {
+export function normalizeModel(model, rot = [0, 0, 0]) {
   const wrapper = new THREE.Group();
   model.rotation.set(...rot);
   model.updateMatrixWorld(true);
@@ -115,7 +115,7 @@ function normalizeModel(model, rot = [0, 0, 0]) {
   return wrapper;
 }
 
-function canvasTexture(canvas) {
+export function canvasTexture(canvas) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -277,7 +277,7 @@ const SPACER_GEO = new RoundedBoxGeometry(PITCH - 0.06, 2.5, 2.5, 2, 0.28);
 
 // Spacer top sits at yTop; pins run `length` below it and `above` above it
 // (`above` = PCB thickness + the short end that sticks out of the solder joint).
-function makePinRow(count, yTop, length = 5.5, above = 0) {
+export function makePinRow(count, yTop, length = 5.5, above = 0) {
   const group = new THREE.Group();
   const total = length + above;
   for (let i = 0; i < count; i++) {
@@ -298,7 +298,7 @@ const FILLET_GEO = new THREE.CylinderGeometry(0.34, 0.82, 0.6, 20);
 
 // Solder joints (optional gold pad + shiny solder cone) on a PCB surface at y.
 // flip = true puts the joint on the underside (for headers mounted pointing up).
-function makeSolderJoints(points, y, { pads = true, flip = false } = {}) {
+export function makeSolderJoints(points, y, { pads = true, flip = false } = {}) {
   const group = new THREE.Group();
   const dir = flip ? -1 : 1;
   for (const [x, z] of points) {
@@ -317,7 +317,7 @@ function makeSolderJoints(points, y, { pads = true, flip = false } = {}) {
   return group;
 }
 
-const rowPoints = (count, fixed, axis = 'x') =>
+export const rowPoints = (count, fixed, axis = 'x') =>
   Array.from({ length: count }, (_, i) => {
     const v = (i - (count - 1) / 2) * PITCH;
     return axis === 'x' ? [v, fixed] : [fixed, v];
@@ -398,7 +398,7 @@ function smd(group, w, h, d, x, z, bodyMat, endMat = MAT.tin, y = 1.0) {
   }
 }
 
-function makeEsp32C3() {
+export function makeEsp32C3() {
   const group = new THREE.Group();
   const L = 22.52;
   const D = 18;
@@ -501,63 +501,74 @@ function makeEsp32C3() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. 0.96" ST7735S IPS LCD (procedural fallback when st7735s_096.glb is absent)
+// 3. 0.96" ST7735S IPS LCD (30 x 24 mm landscape, 8 pins horizontally along bottom edge)
 // ---------------------------------------------------------------------------
-function makeLCDModule() {
+export function makeLCDModule() {
   const group = new THREE.Group();
 
-  // Pin row sits 1.3 mm from the PCB edge so the board does not cover row b
-  const pcb = mesh(new RoundedBoxGeometry(24, 1.6, 30, 2, 0.5), pcbMaterial(0x1b5fae));
-  pcb.position.z = -1.7;
+  // PCB: 30 mm wide (X) x 24 mm tall (Z), 8 pins along bottom (+Z) horizontal edge (z = +10.2)
+  const pcb = mesh(new RoundedBoxGeometry(30, 1.6, 24, 2, 0.5), pcbMaterial(0x1b5fae));
+  pcb.position.set(0, 0, 0);
   group.add(pcb);
 
   const bezel = mesh(
-    new RoundedBoxGeometry(15.5, 1.6, 25.5, 2, 0.4),
+    new RoundedBoxGeometry(25.5, 1.6, 15.5, 2, 0.4),
     new THREE.MeshPhysicalMaterial({ color: 0x0d0f13, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
   );
-  bezel.position.set(0, 1.5, -2.3);
+  bezel.position.set(0, 1.5, -2.0);
   group.add(bezel);
 
+  // Upright 160x80 landscape canvas (640 x 320 px)
   const c = document.createElement('canvas');
-  c.width = 320;
-  c.height = 640;
+  c.width = 640;
+  c.height = 320;
   const ctx = c.getContext('2d');
-  const bg = ctx.createLinearGradient(0, 0, 0, 640);
+  const bg = ctx.createLinearGradient(0, 0, 0, 320);
   bg.addColorStop(0, '#e9f4ff');
   bg.addColorStop(1, '#d4ebff');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 320, 640);
+  ctx.fillRect(0, 0, 640, 320);
   ctx.fillStyle = '#b9e3a8';
-  ctx.fillRect(0, 480, 320, 160);
-  // Pet
-  ctx.fillStyle = '#ff9f43';
+  ctx.fillRect(0, 232, 640, 88);
+
+  // Cute pet centered horizontally
+  ctx.fillStyle = '#fff5dc';
   ctx.beginPath();
-  ctx.ellipse(160, 340, 78, 72, 0, 0, Math.PI * 2);
+  ctx.arc(276, 122, 26, 0, Math.PI * 2);
+  ctx.arc(364, 122, 26, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#f8a5c2';
   ctx.beginPath();
-  ctx.arc(132, 322, 16, 0, Math.PI * 2);
-  ctx.arc(188, 322, 16, 0, Math.PI * 2);
+  ctx.arc(276, 122, 14, 0, Math.PI * 2);
+  ctx.arc(364, 122, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff5dc';
+  ctx.beginPath();
+  ctx.ellipse(320, 178, 66, 56, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#191f28';
   ctx.beginPath();
-  ctx.arc(136, 326, 8, 0, Math.PI * 2);
-  ctx.arc(192, 326, 8, 0, Math.PI * 2);
+  ctx.arc(294, 170, 8, 0, Math.PI * 2);
+  ctx.arc(346, 170, 8, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#ff6b6b';
+  ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.ellipse(160, 366, 14, 9, 0, 0, Math.PI);
+  ctx.ellipse(320, 192, 18, 12, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = '#191f28';
+  ctx.beginPath();
+  ctx.ellipse(320, 188, 6, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.fillStyle = '#4e5968';
-  ctx.textAlign = 'center';
-  ctx.font = '700 30px "Helvetica Neue", Arial, sans-serif';
-  ctx.fillText('ST7735S', 160, 80);
-  ctx.font = '600 24px "Helvetica Neue", Arial, sans-serif';
-  ctx.fillText('80×160 IPS', 160, 120);
+  ctx.font = '700 24px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('Lv.3', 28, 44);
+  ctx.textAlign = 'right';
+  ctx.fillText('160×80 IPS', 612, 44);
 
   const screenTex = canvasTexture(c);
   const screen = mesh(
-    new THREE.PlaneGeometry(12.2, 22.8),
+    new THREE.PlaneGeometry(22.8, 12.2),
     new THREE.MeshStandardMaterial({
       map: screenTex,
       emissiveMap: screenTex,
@@ -568,12 +579,12 @@ function makeLCDModule() {
     { cast: false }
   );
   screen.rotation.x = -Math.PI / 2;
-  screen.position.set(0, 2.31, -2.1);
+  screen.position.set(0, 2.31, -2.0);
   group.add(screen);
 
   const pins = makePinRow(8, -0.8, 5.2, 1.6 + 1.2);
-  pins.position.set(0, 0, 12.0);
-  group.add(pins, makeSolderJoints(rowPoints(8, 12.0), 0.8));
+  pins.position.set(0, 0, 10.2);
+  group.add(pins, makeSolderJoints(rowPoints(8, 10.2), 0.8));
   return group;
 }
 
@@ -583,7 +594,7 @@ function makeLCDModule() {
 // ---------------------------------------------------------------------------
 const TACT_BODY_BOTTOM = 2.96; // model-space height where the legs leave the body
 
-function foldTactLegs(holder) {
+export function foldTactLegs(holder) {
   holder.updateMatrixWorld(true);
   const legs = [];
   holder.traverse((o) => {

@@ -3,19 +3,51 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { STEPS, WIRE_COLORS, WIRES, colX, holeLabel } from './data/wiring.js';
+import { PERF_STEPS, PERF_WIRES, PERF_Y, perfHoleLabel } from './data/perfboard.js';
 import { buildParts, createPinBeacon, createWireMesh, setWireReveal, setWireStyle } from './scene/parts.js';
+import { buildPerfParts, createPerfWireMesh } from './scene/perfParts.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(window.location.search);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const mobileQuery = window.matchMedia('(max-width: 720px)');
-const LAST = STEPS.length - 1;
-const PART_COUNT = STEPS.filter((s) => s.kind === 'part').length;
-const OVERVIEW = { pos: [0, 82, 72], target: [0, 8, 0] };
+
+const MODES = {
+  breadboard: {
+    steps: STEPS,
+    wires: WIRES,
+    holeLabel,
+    partOrder: ['breadboard', 'esp32', 'mpu6050', 'lcd', 'buttons', 'buzzer'],
+    backParts: new Set(),
+    overview: { pos: [0, 82, 72], target: [0, 8, 0] },
+    subtitle: 'ESP32-C3 · 30단계 · 점퍼선 24가닥',
+    overviewDesc: '점퍼선 24가닥이 모두 꽂힌 모습이에요. 화면을 드래그해서 이리저리 돌려보세요.',
+    overviewTip: '핀 점검을 누르면 ESP32-C3 주변의 선 색 순서를 확인할 수 있어요.',
+    maxPolar: Math.PI / 2 - 0.05,
+  },
+  perfboard: {
+    steps: PERF_STEPS,
+    wires: PERF_WIRES,
+    holeLabel: perfHoleLabel,
+    partOrder: ['perfboard', 'lcd', 'buttons', 'esp32', 'mpu6050', 'buzzer', 'power', 'battery'],
+    backParts: new Set(['esp32', 'mpu6050', 'buzzer', 'power', 'battery']),
+    overview: { pos: [0, 96, 68], target: [0, PERF_Y, 0] },
+    overviewBack: { pos: [0, -52, 62], target: [0, PERF_Y - 4, 0] },
+    subtitle: '5×7 만능기판 · 배터리 내장 · 34단계',
+    overviewDesc: '5×7 파란 만능기판 앞·뒷면에 모든 부품과 배터리가 조립된 모습이에요. 자유롭게 돌려 뒷면도 확인해 보세요.',
+    overviewTip: '앞/뒷면 보기를 누르면 앞면(화면·버튼)과 뒷면(ESP32·센서·배터리)을 빠르게 전환할 수 있어요.',
+    maxPolar: Math.PI - 0.08,
+  },
+};
+
+let activeModeKey = params.get('mode') === 'perfboard' ? 'perfboard' : 'breadboard';
+const M = () => MODES[activeModeKey];
+const LAST = () => M().steps.length - 1;
+const PART_COUNT = () => M().steps.filter((s) => s.kind === 'part').length;
 
 const hexCss = (hex) => `#${hex.toString(16).padStart(6, '0')}`;
 const groupName = (g) => g.replace(/^\d+\.\s*/, '');
-const clampStep = (i) => Math.max(0, Math.min(LAST, Number.isFinite(i) ? i : 0));
+const clampStep = (i) => Math.max(0, Math.min(LAST(), Number.isFinite(i) ? i : 0));
 
 // ---------------------------------------------------------------------------
 // 1. Renderer, scene, camera
@@ -42,15 +74,15 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.85;
 
 const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 1, 1200);
-camera.position.set(...OVERVIEW.pos);
+camera.position.set(...M().overview.pos);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI / 2 - 0.05;
+controls.maxPolarAngle = M().maxPolar;
 controls.minDistance = 22;
 controls.maxDistance = 420;
-controls.target.set(...OVERVIEW.target);
+controls.target.set(...M().overview.target);
 
 // Key light with soft shadows + gentle sky fill (IBL does most of the work)
 const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -71,7 +103,8 @@ const floor = new THREE.Mesh(
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
-scene.add(makeContactShadow());
+const contactShadow = makeContactShadow();
+scene.add(contactShadow);
 
 function makeContactShadow() {
   const W = 130;
@@ -175,6 +208,7 @@ function focusCamera(pos, target, instant = false) {
 }
 controls.addEventListener('start', () => {
   camGoal = null; // user took over
+  $('orbit-hint')?.classList.add('dismissed');
 });
 
 // ---------------------------------------------------------------------------
@@ -205,12 +239,15 @@ function buildInspectRows() {
 }
 
 const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>';
-const listItems = [];
+let listItems = [];
 
 function buildStepList(onSelect) {
   const list = $('step-list');
+  list.innerHTML = '';
+  listItems = [];
   let lastGroup = null;
-  STEPS.forEach((s, i) => {
+  const { steps, holeLabel: labelFn } = M();
+  steps.forEach((s, i) => {
     if (s.group !== lastGroup) {
       lastGroup = s.group;
       const h = document.createElement('div');
@@ -225,7 +262,7 @@ function buildStepList(onSelect) {
     let sub = '';
     if (s.kind === 'wire') {
       const w = s.wire;
-      sub = `<small><i style="--c:${hexCss(WIRE_COLORS[w.color].hex)}"></i>${holeLabel(w.from).short} → ${holeLabel(w.to).short}</small>`;
+      sub = `<small><i style="--c:${hexCss(WIRE_COLORS[w.color].hex)}"></i>${labelFn(w.from).short} → ${labelFn(w.to).short}</small>`;
     }
     item.innerHTML = `<span class="list-num"></span><span class="list-text"><strong>${s.title}</strong>${sub}</span>`;
     item.addEventListener('click', () => onSelect(i));
@@ -286,28 +323,52 @@ const el = {
   calPanel: $('calibrate-panel'),
   list: $('btn-list'),
   overlay: $('list-overlay'),
+  help: $('btn-help'),
+  introOverlay: $('intro-overlay'),
+  introStart: $('btn-intro-start'),
+  subtitle: $('brand-subtitle'),
+  tabBreadboard: $('mode-breadboard'),
+  tabPerfboard: $('mode-perfboard'),
+  flip: $('btn-flip'),
 };
 
 async function init() {
   buildInspectRows();
-  buildStepList((i) => {
-    closeList();
-    goTo(i);
-  });
 
-  const parts = await buildParts();
-  const partOrder = ['breadboard', 'esp32', 'mpu6050', 'lcd', 'buttons', 'buzzer'];
-  for (const key of partOrder) {
-    parts[key].visible = false;
-    scene.add(parts[key]);
+  const [bbParts, perfParts] = await Promise.all([buildParts(), buildPerfParts()]);
+
+  const bbRoot = new THREE.Group();
+  for (const key of MODES.breadboard.partOrder) {
+    bbParts[key].visible = false;
+    bbRoot.add(bbParts[key]);
   }
-
-  const wireMeshes = WIRES.map((w) => {
+  const bbWires = WIRES.map((w) => {
     const m = createWireMesh(w);
     m.visible = false;
-    scene.add(m);
+    bbRoot.add(m);
     return m;
   });
+  scene.add(bbRoot);
+
+  const perfRoot = new THREE.Group();
+  for (const key of MODES.perfboard.partOrder) {
+    perfParts[key].visible = false;
+    perfRoot.add(perfParts[key]);
+  }
+  const perfWires = PERF_WIRES.map((w) => {
+    const m = createPerfWireMesh(w);
+    m.visible = false;
+    perfRoot.add(m);
+    return m;
+  });
+  scene.add(perfRoot);
+
+  const modeScenes = {
+    breadboard: { root: bbRoot, parts: bbParts, wires: bbWires },
+    perfboard: { root: perfRoot, parts: perfParts, wires: perfWires },
+  };
+  const S = () => modeScenes[activeModeKey];
+  let viewingBack = false;
 
   // Hole beacons with floating name tags
   const makeTag = (kind) => {
@@ -339,29 +400,35 @@ async function init() {
 
   // --- Render one step -----------------------------------------------------
   function renderStep(index, { moveCam = true, instant = false, animate = true } = {}) {
+    const mode = M();
+    const sc = S();
     const prevStep = currentStep;
     currentStep = clampStep(index);
-    const step = STEPS[currentStep];
+    const step = mode.steps[currentStep];
     const changed = prevStep !== currentStep || instant;
 
-    // Parts placed up to this step
-    const maxPartIdx = showAll ? partOrder.length - 1 : Math.min(currentStep, partOrder.length - 1);
-    partOrder.forEach((key, idx) => {
-      const p = parts[key];
+    // Parts placed up to this step (supports interleaved part steps like battery at the end)
+    mode.partOrder.forEach((key) => {
+      const p = sc.parts[key];
+      const partStepIdx = mode.steps.findIndex((s) => s.kind === 'part' && s.partId === key);
       const wasVisible = p.visible;
-      p.visible = idx <= maxPartIdx;
+      p.visible = showAll || (partStepIdx >= 0 && partStepIdx <= currentStep);
       if (!p.visible) {
         partAnims.delete(key);
         p.position.y = p.userData.baseY;
-      } else if (!wasVisible && animate && idx === currentStep && !showAll) {
+      } else if (!wasVisible && animate && partStepIdx === currentStep && !showAll) {
         dropIn(key);
       }
     });
 
     // Wires up to this step; dim earlier wires so the current one stands out
+    let maxWireIdx = -1;
+    for (let i = 0; i <= currentStep; i++) {
+      if (mode.steps[i].kind === 'wire') maxWireIdx = Math.max(maxWireIdx, mode.steps[i].wire.id - 1);
+    }
     const activeIdx = step.kind === 'wire' ? step.wire.id - 1 : -1;
-    wireMeshes.forEach((m, idx) => {
-      m.visible = showAll || idx <= activeIdx;
+    sc.wires.forEach((m, idx) => {
+      m.visible = showAll || idx <= maxWireIdx;
       if (!m.visible) return;
       const isCurrent = !showAll && idx === activeIdx;
       setWireStyle(m, { opacity: showAll || isCurrent ? 1 : 0.32, glow: isCurrent ? 0.16 : 0 });
@@ -369,17 +436,20 @@ async function init() {
     });
     wireAnim = null;
     if (activeIdx >= 0 && !showAll && animate && changed && !reduceMotion) {
-      wireAnim = { mesh: wireMeshes[activeIdx], start: performance.now() };
+      wireAnim = { mesh: sc.wires[activeIdx], start: performance.now() };
       setWireReveal(wireAnim.mesh, 0);
     }
 
     // Beacons + tags
     if (!showAll && activeIdx >= 0) {
-      const { pStart, pEnd, wire } = wireMeshes[activeIdx].userData;
-      beaconFrom.position.set(pStart.x, pStart.y + 0.06, pStart.z);
-      beaconTo.position.set(pEnd.x, pEnd.y + 0.06, pEnd.z);
-      tagFrom.span.textContent = holeLabel(wire.from).short;
-      tagTo.span.textContent = holeLabel(wire.to).short;
+      const { pStart, pEnd, wire } = sc.wires[activeIdx].userData;
+      const yOff = activeModeKey === 'perfboard' ? -0.15 : 0.06;
+      beaconFrom.position.set(pStart.x, pStart.y + yOff, pStart.z);
+      beaconTo.position.set(pEnd.x, pEnd.y + yOff, pEnd.z);
+      tagFrom.obj.position.y = activeModeKey === 'perfboard' ? -7.5 : 8.5;
+      tagTo.obj.position.y = activeModeKey === 'perfboard' ? -7.5 : 8.5;
+      tagFrom.span.textContent = `① ${mode.holeLabel(wire.from).short}`;
+      tagTo.span.textContent = `② ${mode.holeLabel(wire.to).short}`;
       beaconFrom.visible = true;
       beaconTo.visible = true;
     } else {
@@ -389,15 +459,15 @@ async function init() {
 
     // --- Sheet UI
     el.num.textContent = String(currentStep + 1);
-    el.total.textContent = ` / ${STEPS.length}`;
-    el.fill.style.width = `${((currentStep + 1) / STEPS.length) * 100}%`;
+    el.total.textContent = ` / ${mode.steps.length}`;
+    el.fill.style.width = `${((currentStep + 1) / mode.steps.length) * 100}%`;
     el.title.textContent = step.title;
     el.desc.textContent = step.desc;
 
     if (step.kind === 'wire') {
       const w = step.wire;
-      const from = holeLabel(w.from, w.fromNote);
-      const to = holeLabel(w.to, w.toNote);
+      const from = mode.holeLabel(w.from, w.fromNote);
+      const to = mode.holeLabel(w.to, w.toNote);
       const color = WIRE_COLORS[w.color];
       el.eyebrow.textContent = `${groupName(step.group)} · ${w.id}번째 선`;
       el.from.textContent = from.main;
@@ -405,10 +475,12 @@ async function init() {
       el.to.textContent = to.main;
       el.toSub.textContent = to.sub;
       el.route.style.setProperty('--wire', hexCss(color.hex));
-      el.wireName.textContent = `${color.label} ${w.type} 점퍼선`;
+      el.wireName.textContent =
+        activeModeKey === 'perfboard' ? `${color.label} ${w.type}` : `${color.label} ${w.type} 점퍼선`;
       el.route.classList.remove('hidden');
     } else {
-      el.eyebrow.textContent = `부품 배치 · ${currentStep + 1}/${PART_COUNT}`;
+      const partOrdinal = mode.steps.slice(0, currentStep + 1).filter((s) => s.kind === 'part').length;
+      el.eyebrow.textContent = `부품 배치 · ${partOrdinal}/${PART_COUNT()}`;
       el.route.classList.add('hidden');
     }
 
@@ -418,15 +490,15 @@ async function init() {
 
     el.prev.textContent = '이전';
     el.prev.disabled = currentStep === 0;
-    el.next.textContent = currentStep < LAST ? '다음' : '완성본 보기';
+    el.next.textContent = currentStep < LAST() ? '다음' : '완성본 보기';
 
     // Overview mode replaces the step content with a short summary
     if (showAll) {
       el.eyebrow.textContent = '완성본';
       el.title.textContent = '모든 배선을 한눈에 봐요';
-      el.desc.textContent = '점퍼선 24가닥이 모두 꽂힌 모습이에요. 화면을 드래그해서 이리저리 돌려보세요.';
+      el.desc.textContent = mode.overviewDesc;
       el.route.classList.add('hidden');
-      el.tipText.textContent = '핀 점검을 누르면 ESP32-C3 주변의 선 색 순서를 확인할 수 있어요.';
+      el.tipText.textContent = mode.overviewTip;
       el.tip.classList.remove('warn');
       el.tipIcon.textContent = '💡';
       el.prev.textContent = '처음으로';
@@ -456,6 +528,42 @@ async function init() {
   }
 
   // --- Modes ---------------------------------------------------------------
+  function setMode(modeKey, { stepIndex = 0, showAllFlag = false, instant = false } = {}) {
+    stopAutoPlay();
+    if (!el.inspectPanel.classList.contains('hidden')) setInspect(false);
+    activeModeKey = modeKey;
+    viewingBack = false;
+    partAnims.clear();
+    wireAnim = null;
+
+    const isPerf = modeKey === 'perfboard';
+    bbRoot.visible = !isPerf;
+    perfRoot.visible = isPerf;
+    floor.visible = !isPerf;
+    contactShadow.visible = !isPerf;
+    controls.maxPolarAngle = M().maxPolar;
+
+    el.tabBreadboard.setAttribute('aria-selected', String(!isPerf));
+    el.tabPerfboard.setAttribute('aria-selected', String(isPerf));
+    el.subtitle.textContent = M().subtitle;
+    el.inspect.classList.toggle('hidden', isPerf);
+    el.flip.classList.toggle('hidden', !isPerf);
+
+    buildStepList((i) => {
+      closeList();
+      goTo(i);
+    });
+
+    showAll = showAllFlag;
+    el.showAll.setAttribute('aria-pressed', String(showAll));
+    if (showAll) {
+      renderStep(LAST(), { moveCam: false, instant, animate: false });
+      focusCamera(M().overview.pos, M().overview.target, instant);
+    } else {
+      renderStep(stepIndex, { instant, animate: !instant });
+    }
+  }
+
   function setShowAll(on, { moveCam = true } = {}) {
     if (showAll === on) return;
     showAll = on;
@@ -463,8 +571,12 @@ async function init() {
     renderStep(currentStep, { moveCam: false, animate: false });
     animateContent();
     if (!moveCam) return;
-    if (on) focusCamera(OVERVIEW.pos, [0, 10, 0]);
-    else if (STEPS[currentStep].cam) focusCamera(STEPS[currentStep].cam.pos, STEPS[currentStep].cam.target);
+    if (on) {
+      viewingBack = false;
+      focusCamera(M().overview.pos, M().overview.target);
+    } else if (M().steps[currentStep].cam) {
+      focusCamera(M().steps[currentStep].cam.pos, M().steps[currentStep].cam.target);
+    }
   }
 
   function setInspect(open) {
@@ -508,11 +620,11 @@ async function init() {
   }
 
   function startAutoPlay() {
-    if (currentStep === LAST) goTo(0);
+    if (currentStep === LAST()) goTo(0);
     else if (showAll) setShowAll(false, { moveCam: false });
     setPlaying(true);
     autoPlayTimer = setInterval(() => {
-      if (currentStep >= LAST) stopAutoPlay();
+      if (currentStep >= LAST()) stopAutoPlay();
       else renderStep(currentStep + 1);
     }, 2000);
   }
@@ -531,14 +643,38 @@ async function init() {
     el.list.focus({ preventScroll: true });
   }
 
+  function openIntro() {
+    el.introOverlay.classList.remove('hidden');
+  }
+
+  function closeIntro() {
+    if (el.introOverlay.classList.contains('hidden')) return;
+    el.introOverlay.classList.add('hidden');
+    try {
+      sessionStorage.setItem('guide-intro-seen', '1');
+    } catch {}
+  }
+
   // --- Events --------------------------------------------------------------
+  el.tabBreadboard.addEventListener('click', () => {
+    if (activeModeKey !== 'breadboard') setMode('breadboard');
+  });
+  el.tabPerfboard.addEventListener('click', () => {
+    if (activeModeKey !== 'perfboard') setMode('perfboard');
+  });
+  el.flip.addEventListener('click', () => {
+    if (activeModeKey !== 'perfboard') return;
+    viewingBack = !viewingBack;
+    const cam = viewingBack ? M().overviewBack : M().overview;
+    focusCamera(cam.pos, cam.target);
+  });
   el.prev.addEventListener('click', () => goTo(showAll ? 0 : currentStep - 1));
   el.next.addEventListener('click', () => {
     stopAutoPlay();
     if (showAll) {
       if (!el.inspectPanel.classList.contains('hidden')) setInspect(false);
       setShowAll(false);
-    } else if (currentStep < LAST) goTo(currentStep + 1);
+    } else if (currentStep < LAST()) goTo(currentStep + 1);
     else setShowAll(true);
   });
   el.play.addEventListener('click', () => (autoPlayTimer ? stopAutoPlay() : startAutoPlay()));
@@ -552,13 +688,13 @@ async function init() {
   });
   $('btn-inspect-close').addEventListener('click', () => setInspect(false));
   el.resetCam.addEventListener('click', () => {
-    const step = STEPS[currentStep];
-    const cam = showAll ? OVERVIEW : step.cam || OVERVIEW;
+    const step = M().steps[currentStep];
+    const cam = showAll ? M().overview : step.cam || M().overview;
     focusCamera(cam.pos, cam.target);
   });
   el.focus.addEventListener('change', () => {
     if (el.focus.checked) {
-      const { cam } = STEPS[currentStep];
+      const { cam } = M().steps[currentStep];
       if (cam && !showAll) focusCamera(cam.pos, cam.target);
     }
   });
@@ -567,19 +703,25 @@ async function init() {
   el.overlay.addEventListener('click', (e) => {
     if (e.target === el.overlay) closeList();
   });
+  el.help.addEventListener('click', openIntro);
+  el.introStart.addEventListener('click', closeIntro);
+  el.introOverlay.addEventListener('click', (e) => {
+    if (e.target === el.introOverlay) closeIntro();
+  });
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!el.overlay.classList.contains('hidden')) closeList();
+      if (!el.introOverlay.classList.contains('hidden')) closeIntro();
+      else if (!el.overlay.classList.contains('hidden')) closeList();
       else if (!el.inspectPanel.classList.contains('hidden')) setInspect(false);
       return;
     }
-    if (!el.overlay.classList.contains('hidden')) return;
+    if (!el.introOverlay.classList.contains('hidden') || !el.overlay.classList.contains('hidden')) return;
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
     if (e.key === 'ArrowRight') {
-      if (currentStep < LAST) goTo(currentStep + 1);
+      if (currentStep < LAST()) goTo(currentStep + 1);
     } else if (e.key === 'ArrowLeft') {
       if (currentStep > 0) goTo(currentStep - 1);
     } else if (e.key === ' ') {
@@ -592,7 +734,7 @@ async function init() {
 
   // --- Dev-only calibration drawer (?dev=1) --------------------------------
   if (params.get('dev') === '1') {
-    window.__guide = { THREE, scene, parts, wireMeshes }; // for automated physical checks
+    window.__guide = { THREE, scene, modeScenes }; // for automated physical checks
     el.calibrate.classList.remove('hidden');
     const sel = $('cal-part');
     const inputs = { x: $('cal-x'), y: $('cal-y'), z: $('cal-z'), ry: $('cal-ry') };
@@ -604,7 +746,8 @@ async function init() {
       outs.ry.textContent = `${inputs.ry.value}°`;
     };
     const sync = () => {
-      const obj = parts[sel.value];
+      const obj = S().parts[sel.value];
+      if (!obj) return;
       inputs.x.value = obj.position.x.toFixed(1);
       inputs.y.value = obj.userData.baseY.toFixed(1);
       inputs.z.value = obj.position.z.toFixed(1);
@@ -612,7 +755,8 @@ async function init() {
       showValues();
     };
     const apply = () => {
-      const obj = parts[sel.value];
+      const obj = S().parts[sel.value];
+      if (!obj) return;
       partAnims.delete(sel.value);
       obj.userData.baseY = Number(inputs.y.value);
       obj.position.set(Number(inputs.x.value), obj.userData.baseY, Number(inputs.z.value));
@@ -628,7 +772,8 @@ async function init() {
     sel.addEventListener('change', sync);
     Object.values(inputs).forEach((input) => input.addEventListener('input', apply));
     $('btn-cal-copy').addEventListener('click', async () => {
-      const obj = parts[sel.value];
+      const obj = S().parts[sel.value];
+      if (!obj) return;
       const round = (v, d) => +v.toFixed(d);
       const json = JSON.stringify(
         {
@@ -650,22 +795,26 @@ async function init() {
     labelRenderer.setSize(window.innerWidth, window.innerHeight);
     measureInsets();
     snapInsets();
-    const { cam } = STEPS[currentStep];
+    const { cam } = M().steps[currentStep];
     if (el.focus.checked && cam && !showAll) focusCamera(cam.pos, cam.target, true);
   }
   window.addEventListener('resize', onResize);
   new ResizeObserver(() => measureInsets()).observe(sheetEl);
 
   // --- Initial state -------------------------------------------------------
-  if (params.get('all') === '1') {
-    showAll = true;
-    el.showAll.setAttribute('aria-pressed', 'true');
-    renderStep(LAST, { moveCam: false, instant: true, animate: false });
-    focusCamera(OVERVIEW.pos, [0, 10, 0], true);
-  } else {
-    renderStep(clampStep(Number(params.get('step') || 0)), { instant: true });
-  }
+  setMode(activeModeKey, {
+    stepIndex: clampStep(Number(params.get('step') || 0)),
+    showAllFlag: params.get('all') === '1',
+    instant: true,
+  });
   $('loading').classList.add('done');
+  let introSeen = false;
+  try {
+    introSeen = sessionStorage.getItem('guide-intro-seen') === '1';
+  } catch {}
+  if (!introSeen && !params.has('step') && params.get('all') !== '1') {
+    openIntro();
+  }
 
   // --- Render loop ---------------------------------------------------------
   const clock = new THREE.Clock();
@@ -697,10 +846,18 @@ async function init() {
       if (camera.position.distanceTo(camGoal.pos) < 0.15) camGoal = null;
     }
 
-    // Parts drop in from above
+    // Parts drop in from above (or lift up from below for back-side perfboard parts)
+    const activeParts = S().parts;
+    const backSet = M().backParts;
     for (const [key, start] of partAnims) {
+      const obj = activeParts[key];
+      if (!obj) {
+        partAnims.delete(key);
+        continue;
+      }
       const p = Math.min(1, (now - start) / 520);
-      parts[key].position.y = parts[key].userData.baseY + 16 * (1 - easeOut(p));
+      const dir = backSet.has(key) ? -1 : 1;
+      obj.position.y = obj.userData.baseY + dir * 16 * (1 - easeOut(p));
       if (p >= 1) partAnims.delete(key);
     }
 

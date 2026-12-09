@@ -59,9 +59,9 @@ export function holeLabel(id, note = '') {
   if (id.includes(':')) {
     const [rail, col] = id.split(':');
     const plus = rail.endsWith('+');
-    const side = rail.startsWith('top') ? '화면 쪽' : '버튼 쪽';
+    const side = rail.startsWith('top') ? '위쪽(화면 쪽)' : '아래쪽(버튼 쪽)';
     return {
-      main: plus ? '+ 빨간 줄' : '− 파란 줄',
+      main: plus ? '빵판 + 줄' : '빵판 − 줄',
       sub: note || `${side} · ${col}열 근처`,
       short: plus ? '+ 줄' : '− 줄',
     };
@@ -88,7 +88,7 @@ export const MODEL_TRANSFORMS = {
   breadboard: { pos: [0, 0, 0], rot: [0, 0, 0], scale: 1 },
   esp32: { pos: [colX(26.5), BB_HEIGHT + 2.5, rowZ('e')], rot: [0, 0, 0], scale: 1 },
   mpu6050: { pos: [colX(17.5), BB_HEIGHT + 2.5, rowZ('a') - 6.5], rot: [0, Math.PI / 2, 0], scale: 1 },
-  lcd: { pos: [colX(4.5), BB_HEIGHT + 3.3, rowZ('a') - 12.0], rot: [0, 0, 0], scale: 1 },
+  lcd: { pos: [colX(4.5), BB_HEIGHT + 3.3, rowZ('a') - 10.2], rot: [0, 0, 0], scale: 1 },
   buzzer: { pos: [26.46, BB_HEIGHT + 1.6, -42.0], rot: [-Math.PI / 2, 0, 0], scale: 1 },
   // Switch body sits 0.8 mm above the board; its two straight legs go ~2 mm into the holes
   btnC: { pos: [colX(3.5), BB_HEIGHT - 2.16, (rowZ('h') + rowZ('j')) / 2], rot: [0, 0, 0], scale: 1 },
@@ -102,11 +102,11 @@ export const WIRES = [
   // 1. 공통 전원 레일 및 양쪽 접지 다리 (1~3)
   { id: 1, group: '1. 공통 전원 레일', type: '수-수', color: 'red', from: 'a28', to: 'top+:28', fromNote: '보드 3.3V', arc: 12, title: '3.3V 전원을 + 줄로 보내요', tip: '모든 부품이 함께 쓰는 3.3V 전원 줄을 만들어요.' },
   { id: 2, group: '1. 공통 전원 레일', type: '수-수', color: 'black', from: 'a29', to: 'top-:29', fromNote: '보드 GND', arc: 15, title: 'GND를 − 줄로 보내요', tip: '화면·센서·부저가 함께 쓰는 접지(GND) 줄이에요.' },
-  { id: 3, group: '1. 공통 전원 레일', type: '수-수', color: 'white', from: 'top-:25', to: 'bot-:25', arc: 24, title: '위아래 − 줄을 이어요', tip: '양쪽 파란 줄을 꼭 이어주세요. 빠뜨리면 버튼이 동작하지 않아요.', warn: true },
+  { id: 3, group: '1. 공통 전원 레일', type: '수-수', color: 'white', from: 'top-:25', to: 'bot-:25', arc: 24, title: '위아래 − 줄을 이어요', tip: '화면 쪽 − 줄과 버튼 쪽 − 줄을 꼭 이어주세요. 빠뜨리면 버튼이 동작하지 않아요.', warn: true },
 
   // 2. 능동 부저 MH-FMD (4~6)
-  { id: 4, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'red', from: 'buz:VCC', to: 'top+:23', arc: 14, title: '부저에 전원을 연결해요', tip: '부저 전원(+)을 3.3V 빨간 줄에 연결해요.' },
-  { id: 5, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'black', from: 'buz:GND', to: 'top-:23', arc: 12, title: '부저 접지를 연결해요', tip: '부저 접지(−)를 파란 줄에 연결해요.' },
+  { id: 4, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'red', from: 'buz:VCC', to: 'top+:23', arc: 14, title: '부저에 전원을 연결해요', tip: '부저 전원(+)을 화면 쪽 3.3V + 줄에 연결해요.' },
+  { id: 5, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'black', from: 'buz:GND', to: 'top-:23', arc: 12, title: '부저 접지를 연결해요', tip: '부저 접지(−)를 화면 쪽 − 줄에 연결해요.' },
   { id: 6, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'purple', from: 'buz:IO', to: 'a26', toNote: 'GPIO 3', arc: 18, title: '부저 신호선을 GPIO 3에 꽂아요', tip: 'LOW 신호를 받으면 소리가 나는 능동 부저의 신호선이에요.' },
 
   // 3. MPU-6050 모션 센서 (7~10)
@@ -142,7 +142,7 @@ export const STEPS = [
     group: '0. 부품 배치',
     title: '브레드보드를 준비해요',
     desc: '1번 열이 왼쪽, 30번 열이 오른쪽에 오도록 가로로 놓아주세요.',
-    tip: '위쪽 전원 줄(+/−)은 화면·센서용, 아래쪽 파란 줄은 버튼 접지용으로 써요.',
+    tip: '위쪽 +/− 줄은 화면·센서용, 아래쪽 − 줄은 버튼 접지용으로 써요. 3D 화면은 손가락이나 마우스로 돌려볼 수 있어요!',
     cam: { pos: [0, 82, 72], target: [0, 8, 0] },
   },
   {
@@ -177,8 +177,8 @@ export const STEPS = [
     partId: 'buttons',
     group: '0. 부품 배치',
     title: '버튼 3개를 꽂아요',
-    desc: '12×12mm 택트 스위치를 C(1~6), B(8~13), A(15~20)번 열의 h·j 줄에 나란히 꽂아주세요.',
-    tip: '대각선 2다리(j1-h6, j8-h13, j15-h20)만 구멍에 꽂고, 나머지 2다리는 바깥으로 접어주세요. 그래야 합선이 생기지 않아요.',
+    desc: 'h·j 줄의 1~6열, 8~13열, 15~20열에 12×12mm 버튼 3개를 나란히 꽂아주세요. (왼쪽부터 게임용 C · B · A 버튼)',
+    tip: '각 버튼의 대각선 2다리(j1-h6, j8-h13, j15-h20)만 구멍에 꽂고, 나머지 2다리는 바깥으로 접어주세요. 그래야 합선이 생기지 않아요.',
     warn: true,
     cam: { pos: [-12, 48, 56], target: [colX(10.5), 12, 12] },
   },

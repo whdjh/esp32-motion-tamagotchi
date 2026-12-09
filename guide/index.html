@@ -15,6 +15,12 @@
   <body>
     <div id="viewport" aria-label="3D 배선 미리보기"></div>
 
+    <!-- Subtle 3D interaction hint (fades after first drag) -->
+    <div id="orbit-hint" class="orbit-hint" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9" /><path d="M16 3h5v5" /><path d="M21 3l-6 6" /></svg>
+      <span>3D 화면을 드래그해서 돌려볼 수 있어요</span>
+    </div>
+
     <!-- Loading -->
     <div id="loading" class="loading" role="status">
       <div class="loading-dots" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -27,11 +33,20 @@
         <div class="brand-icon" aria-hidden="true">🐣</div>
         <div class="brand-text">
           <h1>다마고치 배선 가이드</h1>
-          <p>ESP32-C3 · 30단계 · 점퍼선 24가닥</p>
+          <p id="brand-subtitle">ESP32-C3 · 30단계 · 점퍼선 24가닥</p>
         </div>
       </div>
 
+      <div class="mode-switch" role="tablist" aria-label="기판 모드 선택">
+        <button id="mode-breadboard" class="mode-tab" type="button" role="tab" aria-selected="true">브레드보드</button>
+        <button id="mode-perfboard" class="mode-tab" type="button" role="tab" aria-selected="false">5×7 만능기판</button>
+      </div>
+
       <nav class="toolbar" aria-label="보기 도구">
+        <button id="btn-flip" class="tool hidden" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M15 7l5 5-5 5M9 7l-5 5 5 5" /></svg>
+          <span>앞/뒷면 보기</span>
+        </button>
         <button id="btn-show-all" class="tool" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5.6L20 9.3l-4.3 3.9 1.3 5.8L12 16l-5 3 1.3-5.8L4 9.3l5.6-.7z" /></svg>
           <span>완성본 보기</span>
@@ -43,6 +58,9 @@
         <button id="btn-calibrate" class="tool hidden" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
           <span>모델 정렬</span>
+        </button>
+        <button id="btn-help" class="tool icon-only" type="button" aria-label="사용법 보기" title="사용법 보기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.3 1.1-1.3 2.1" /><circle cx="12" cy="17.2" r="0.6" fill="currentColor" /></svg>
         </button>
         <button id="btn-reset-cam" class="tool icon-only" type="button" aria-label="시점 처음으로 (R)" title="시점 처음으로 (R)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" /><path d="M4 4v4.5h4.5" /></svg>
@@ -99,7 +117,7 @@
 
         <div id="route" class="route hidden">
           <div class="route-end">
-            <span class="route-dot from" aria-hidden="true"></span>
+            <span class="route-dot from" aria-hidden="true">1</span>
             <div>
               <strong id="route-from"></strong>
               <small id="route-from-sub"></small>
@@ -107,7 +125,7 @@
           </div>
           <div class="route-wire" aria-hidden="true"><span id="route-line"></span></div>
           <div class="route-end">
-            <span class="route-dot to" aria-hidden="true"></span>
+            <span class="route-dot to" aria-hidden="true">2</span>
             <div>
               <strong id="route-to"></strong>
               <small id="route-to-sub"></small>
@@ -145,6 +163,62 @@
         </label>
       </div>
     </section>
+
+    <!-- Intro / Quick-start dialog -->
+    <div id="intro-overlay" class="overlay hidden">
+      <div class="intro-sheet" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+        <div class="intro-head">
+          <span class="intro-badge">🐣 시작하기 전에</span>
+          <h2 id="intro-title">준비물과 가이드 보는 법</h2>
+          <p class="intro-sub">처음 조립하셔도 괜찮아요. 아래 2가지만 훑어보고 바로 시작해 보세요!</p>
+        </div>
+
+        <h3 class="intro-sec">1. 먼저 부품을 확인해 주세요</h3>
+        <div class="parts-grid">
+          <div class="part-chip"><strong>ESP32-C3 보드</strong><span>검은색 초소형 메인 보드 (USB-C)</span></div>
+          <div class="part-chip"><strong>0.96" LCD 화면</strong><span>캐릭터가 나오는 컬러 화면 (가로 8핀)</span></div>
+          <div class="part-chip"><strong>MPU-6050 센서</strong><span>흔들기·기울이기 감지 파란 모듈</span></div>
+          <div class="part-chip"><strong>MH-FMD 부저</strong><span>효과음이 나오는 검은 원통 모듈 (3핀)</span></div>
+          <div class="part-chip"><strong>택트 스위치 3개</strong><span>조작 버튼 (게임용 A · B · C)</span></div>
+          <div class="part-chip"><strong>빵판 · 점퍼선</strong><span>하얀 구멍 판(브레드보드)과 색깔 전선</span></div>
+        </div>
+
+        <h3 class="intro-sec">2. 빵판과 화면 읽는 법</h3>
+        <ul class="intro-list">
+          <li>
+            <span class="intro-ico" aria-hidden="true">🔄</span>
+            <div>
+              <strong>3D 그림은 자유롭게 돌려볼 수 있어요</strong>
+              <p>화면을 드래그하면 회전하고, 두 손가락(또는 마우스 휠)으로 확대해서 구멍 위치를 자세히 볼 수 있어요.</p>
+            </div>
+          </li>
+          <li>
+            <span class="intro-ico" aria-hidden="true">①</span>
+            <div>
+              <strong>파랑(①)은 출발, 초록(②)은 도착 구멍이에요</strong>
+              <p>배지 색은 꽂는 순서를 뜻해요. 실제로 꺼내야 할 <strong>점퍼선 색</strong>은 아래 카드 맨 밑에 따로 적혀 있어요.</p>
+            </div>
+          </li>
+          <li>
+            <span class="intro-ico" aria-hidden="true">🔌</span>
+            <div>
+              <strong>빵판(브레드보드) 위치 읽는 법</strong>
+              <p>
+                • <strong>가로 숫자(1~30열):</strong> 왼쪽이 1번, 오른쪽이 30번이에요.<br />
+                • <strong>세로 알파벳(a~j줄):</strong> 위쪽 <code>a~e</code>, 가운데 홈, 아래쪽 <code>f~j</code>예요.<br />
+                • <strong>구멍 찾기:</strong> 예를 들어 <code>a28</code>은 <strong>a줄과 28번 열이 만나는 구멍</strong>이에요.<br />
+                • <strong>빵판 + / − 줄:</strong> 빵판 위·아래 끝의 빨간 선 옆이 <strong>빵판 + 줄(전원)</strong>, 파란 선 옆이 <strong>빵판 − 줄(접지)</strong>이며 가로로 모두 이어져 있어요.
+              </p>
+            </div>
+          </li>
+        </ul>
+        <div class="callout warn intro-note">
+          <span class="callout-icon" aria-hidden="true">⚠️</span>
+          <p><strong>5×7 만능기판 모드 안내:</strong> 이 부품 배치는 사전에 제작한 3D 프린트 케이스에 맞춰져 있어요. 다른 3D 케이스를 쓰실 경우 원하시는 케이스 구멍 위치에 맞춰 배치해 주세요.</p>
+        </div>
+        <button id="btn-intro-start" class="btn btn-primary intro-cta" type="button">준비됐어요, 조립 시작하기</button>
+      </div>
+    </div>
 
     <!-- Step list dialog -->
     <div id="list-overlay" class="overlay hidden">
