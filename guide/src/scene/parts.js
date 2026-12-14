@@ -436,8 +436,8 @@ export function makeEsp32C3() {
   xtal.position.set(-2.8, T + 0.4, 4.4);
   group.add(xtal);
 
-  // Ceramic chip antenna at the far end
-  smd(group, 2.0, 1.1, 5.4, -9.0, 0, new THREE.MeshStandardMaterial({ color: 0x2d3a52, roughness: 0.35 }));
+  // Ceramic chip antenna at the far end (red ceramic on purchased C3 SuperMini)
+  smd(group, 2.0, 1.1, 5.4, -9.0, 0, new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.32 }));
 
   // LDO regulator (SOT-23-5)
   const ldo = mesh(new THREE.BoxGeometry(1.6, 1.0, 2.9), MAT.icBody);
@@ -501,21 +501,116 @@ export function makeEsp32C3() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. 0.96" ST7735S IPS LCD (30 x 24 mm landscape, 8 pins horizontally along bottom edge)
+// Female Pin Header Socket (2.54 mm pitch, 8.5 mm black housing + through-hole legs)
+// Housing sits from y = 0 to y = +8.5; legs extend `legLen` below y = 0.
 // ---------------------------------------------------------------------------
-export function makeLCDModule() {
-  const group = new THREE.Group();
+export const FEMALE_HEADER_H = 8.5;
 
-  // PCB: 30 mm wide (X) x 24 mm tall (Z), 8 pins along bottom (+Z) horizontal edge (z = +10.2)
-  const pcb = mesh(new RoundedBoxGeometry(30, 1.6, 24, 2, 0.5), pcbMaterial(0x1b5fae));
+export function makeFemaleHeader(count, legLen = 3.0) {
+  const group = new THREE.Group();
+  const len = count * PITCH;
+  const body = mesh(
+    new RoundedBoxGeometry(len, FEMALE_HEADER_H, 2.5, 2, 0.18),
+    MAT.blackPlastic
+  );
+  body.position.y = FEMALE_HEADER_H / 2;
+  group.add(body);
+
+  const holeMat = new THREE.MeshStandardMaterial({ color: 0x090a0d, roughness: 0.9 });
+  const holeGeo = new THREE.BoxGeometry(0.95, 0.25, 0.95);
+  const legGeo = pinGeo(legLen);
+  for (let i = 0; i < count; i++) {
+    const x = (i - (count - 1) / 2) * PITCH;
+    const hole = mesh(holeGeo, holeMat, { cast: false });
+    hole.position.set(x, FEMALE_HEADER_H - 0.08, 0);
+    const leg = mesh(legGeo, MAT.gold);
+    leg.position.set(x, -legLen / 2, 0);
+    group.add(hole, leg);
+  }
+  return group;
+}
+
+// ---------------------------------------------------------------------------
+// 3. 0.96" ST7735 IPS LCD (30 x 24 mm, black PCB, 8 pins: GND..BLK, 4 M2 holes)
+// pinsAtTop = true  -> matches real PCB upright: pins along -Z (top), FPC on -X
+// pinsAtTop = false -> pins along +Z (bottom, used in breadboard mode)
+// ---------------------------------------------------------------------------
+const LCD_PIN_LABELS = ['GND', 'VCC', 'SCL', 'SDA', 'RES', 'DC', 'CS', 'BLK'];
+
+function makeLcdSilkTexture(w, d, pinsAtTop) {
+  const S = 32;
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * S);
+  c.height = Math.round(d * S);
+  const ctx = c.getContext('2d');
+  const px = (x) => (x + w / 2) * S;
+  const pz = (z) => (z + d / 2) * S;
+
+  // 4 corner M2 mounting holes (silver ring + dark hole)
+  for (const sx of [-12.5, 12.5]) {
+    for (const sz of [-9.5, 9.5]) {
+      ctx.fillStyle = '#d4d8de';
+      ctx.beginPath();
+      ctx.arc(px(sx), pz(sz), 1.65 * S, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0d0f13';
+      ctx.beginPath();
+      ctx.arc(px(sx), pz(sz), 1.0 * S, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Pin labels next to the 8 header pads
+  const pinLabelZ = pinsAtTop ? -7.4 : 7.4;
+  ctx.fillStyle = '#f1f5f9';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.round(0.95 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  for (let i = 0; i < 8; i++) {
+    const x = (i - 3.5) * PITCH;
+    ctx.fillText(LCD_PIN_LABELS[i], px(x), pz(pinLabelZ));
+  }
+
+  // Bottom/opposite edge spec marking (matches purchased black PCB)
+  const specZ = pinsAtTop ? 9.8 : -9.8;
+  ctx.font = `700 ${Math.round(1.35 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  ctx.fillText('0.96"80x160(RGB)IPS', px(0), pz(specZ));
+  return canvasTexture(c);
+}
+
+export function makeLCDModule({ pinsAtTop = false } = {}) {
+  const group = new THREE.Group();
+  const pinZ = pinsAtTop ? -10.2 : 10.2;
+  const glassZ = pinsAtTop ? 1.1 : -1.1;
+
+  // Purchased 0.96 TFT black 8P: 30 x 24 x 1.6 mm matte black PCB
+  const pcb = mesh(new RoundedBoxGeometry(30, 1.6, 24, 2, 0.5), pcbMaterial(0x16181d));
   pcb.position.set(0, 0, 0);
   group.add(pcb);
 
-  const bezel = mesh(
-    new RoundedBoxGeometry(25.5, 1.6, 15.5, 2, 0.4),
-    new THREE.MeshPhysicalMaterial({ color: 0x0d0f13, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
+  const silk = mesh(
+    new THREE.PlaneGeometry(29.4, 23.4),
+    new THREE.MeshStandardMaterial({ map: makeLcdSilkTexture(29.4, 23.4, pinsAtTop), transparent: true, roughness: 0.55 }),
+    { cast: false }
   );
-  bezel.position.set(0, 1.5, -2.0);
+  silk.rotation.x = -Math.PI / 2;
+  silk.position.y = 0.815;
+  group.add(silk);
+
+  // Amber FPC ribbon folded along the left (-X) edge of the glass
+  const fpc = mesh(
+    new RoundedBoxGeometry(2.2, 0.45, 11.2, 2, 0.15),
+    new THREE.MeshStandardMaterial({ color: 0xb4691e, roughness: 0.4, metalness: 0.15 })
+  );
+  fpc.position.set(-13.4, 1.05, glassZ);
+  group.add(fpc);
+
+  // Glossy glass bezel (24.5 x 14.2 mm)
+  const bezel = mesh(
+    new RoundedBoxGeometry(24.8, 1.6, 14.4, 2, 0.35),
+    new THREE.MeshPhysicalMaterial({ color: 0x0b0d11, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05 })
+  );
+  bezel.position.set(0.6, 1.5, glassZ);
   group.add(bezel);
 
   // Upright 160x80 landscape canvas (640 x 320 px)
@@ -568,7 +663,7 @@ export function makeLCDModule() {
 
   const screenTex = canvasTexture(c);
   const screen = mesh(
-    new THREE.PlaneGeometry(22.8, 12.2),
+    new THREE.PlaneGeometry(21.7, 10.85),
     new THREE.MeshStandardMaterial({
       map: screenTex,
       emissiveMap: screenTex,
@@ -579,12 +674,12 @@ export function makeLCDModule() {
     { cast: false }
   );
   screen.rotation.x = -Math.PI / 2;
-  screen.position.set(0, 2.31, -2.0);
+  screen.position.set(0.6, 2.31, glassZ);
   group.add(screen);
 
   const pins = makePinRow(8, -0.8, 5.2, 1.6 + 1.2);
-  pins.position.set(0, 0, 10.2);
-  group.add(pins, makeSolderJoints(rowPoints(8, 10.2), 0.8));
+  pins.position.set(0, 0, pinZ);
+  group.add(pins, makeSolderJoints(rowPoints(8, pinZ), 0.8));
   return group;
 }
 

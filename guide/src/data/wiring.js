@@ -25,8 +25,8 @@ export const BUZZER_PCB_Y = 1.0;
 export const BUZZER_HEADER_TOP = BUZZER_PCB_Y + 1.6 + 2.5;
 const BUZZER_PINS = {
   'buz:VCC': [29.0, BUZZER_HEADER_TOP, -34.5],
-  'buz:GND': [26.46, BUZZER_HEADER_TOP, -34.5],
-  'buz:IO': [23.92, BUZZER_HEADER_TOP, -34.5],
+  'buz:IO': [26.46, BUZZER_HEADER_TOP, -34.5],
+  'buz:GND': [23.92, BUZZER_HEADER_TOP, -34.5],
 };
 
 export function colX(col) {
@@ -107,7 +107,7 @@ export const WIRES = [
   // 2. 능동 부저 MH-FMD (4~6)
   { id: 4, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'red', from: 'buz:VCC', to: 'top+:23', arc: 14, title: '부저에 전원을 연결해요', tip: '부저 전원(+)을 화면 쪽 3.3V + 줄에 연결해요.' },
   { id: 5, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'black', from: 'buz:GND', to: 'top-:23', arc: 12, title: '부저 접지를 연결해요', tip: '부저 접지(−)를 화면 쪽 − 줄에 연결해요.' },
-  { id: 6, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'purple', from: 'buz:IO', to: 'a26', toNote: 'GPIO 3', arc: 18, title: '부저 신호선을 GPIO 3에 꽂아요', tip: 'LOW 신호를 받으면 소리가 나는 능동 부저의 신호선이에요.' },
+  { id: 6, group: '2. 능동 부저 (MH-FMD)', type: '암-수', color: 'purple', from: 'buz:IO', to: 'a26', toNote: 'GPIO 3', arc: 18, title: '부저 가운데 I/O 핀을 GPIO 3에 꽂아요', tip: '구매한 High-Level 능동 부저는 가운데가 I/O 핀이며 HIGH 신호에서 소리가 나요.' },
 
   // 3. MPU-6050 모션 센서 (7~10)
   { id: 7, group: '3. MPU-6050 센서', type: '수-수', color: 'red', from: 'b21', to: 'top+:22', fromNote: '센서 VCC', arc: 11, title: '센서에 3.3V 전원을 연결해요', tip: '반드시 3.3V에 연결해 주세요. 센서 기판 밑의 + 줄은 가려지니, 기판 바로 옆 22열에 꽂아요.', warn: true },

@@ -13,11 +13,13 @@ import {
   perfHolePos,
 } from '../data/perfboard.js';
 import {
+  FEMALE_HEADER_H,
   MAT,
   canvasTexture,
   foldTactLegs,
   loadGLB,
   makeEsp32C3,
+  makeFemaleHeader,
   makeLCDModule,
   makePinRow,
   makeSolderJoints,
@@ -365,25 +367,96 @@ function makeLiPoBattery() {
 }
 
 // ---------------------------------------------------------------------------
-// 6. MH-FMD Buzzer (32 x 13 x 11 mm realistic rectangular PCB)
+// 6. MH-FMD High-Level Active Buzzer (32 x 13 x 11 mm, 高电平触发, VCC / I/O / GND)
 // ---------------------------------------------------------------------------
+function makeBuzzerSilk() {
+  const S = 32;
+  const W = 13;
+  const L = 32;
+  const c = document.createElement('canvas');
+  c.width = Math.round(W * S);
+  c.height = Math.round(L * S);
+  const ctx = c.getContext('2d');
+  const px = (x) => (x + W / 2) * S;
+  const pz = (z) => (z + L / 2) * S;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.round(1.4 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  ctx.fillText('MH-FMD', px(0), pz(-4.2));
+  ctx.font = `700 ${Math.round(1.15 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  ctx.fillText('HIGH', px(0), pz(-6.4));
+
+  // Pin labels matching purchased module: VCC (left) · I/O (middle) · GND (right)
+  ctx.font = `700 ${Math.round(1.05 * S)}px "Helvetica Neue", Arial, sans-serif`;
+  ctx.fillText('VCC', px(-2.54), pz(-9.0));
+  ctx.fillText('I/O', px(0), pz(-9.0));
+  ctx.fillText('GND', px(2.54), pz(-9.0));
+  return canvasTexture(c);
+}
+
+function makeBuzzerSealTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(128, 128, 118, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#334155';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 22px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('REMOVE', 128, 92);
+  ctx.fillText('SEAL', 128, 122);
+  ctx.font = '600 18px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('AFTER WASHING', 128, 152);
+  ctx.font = '700 28px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('+', 190, 92);
+  return canvasTexture(c);
+}
+
 function makePerfBuzzer(buzModel) {
   const group = new THREE.Group();
   const pcb = mesh(new RoundedBoxGeometry(13, 1.6, 32, 2, 0.5), pcbMaterial(0x1d4ed8));
   pcb.position.y = 0.8;
   group.add(pcb);
 
+  const silk = mesh(
+    new THREE.PlaneGeometry(12.6, 31.4),
+    new THREE.MeshStandardMaterial({ map: makeBuzzerSilk(), transparent: true, roughness: 0.55 }),
+    { cast: false }
+  );
+  silk.rotation.x = -Math.PI / 2;
+  silk.position.y = 1.615;
+  group.add(silk);
+
   if (buzModel) {
     const norm = normalizeModel(buzModel.clone(true), [-Math.PI / 2, 0, 0]);
-    norm.position.set(0, 1.6, 5.0);
+    norm.position.set(0, 1.6, 5.5);
     group.add(norm);
   } else {
     const cyl = mesh(new THREE.CylinderGeometry(6, 6, 9.5, 24), MAT.blackPlastic);
-    cyl.position.set(0, 1.6 + 4.75, 5.0);
+    cyl.position.set(0, 1.6 + 4.75, 5.5);
     group.add(cyl);
   }
 
-  // 3-pin header near the -Z end
+  // Iconic white circular "REMOVE SEAL AFTER WASHING" sticker on top of active buzzer
+  const seal = mesh(
+    new THREE.CircleGeometry(5.1, 28),
+    new THREE.MeshStandardMaterial({ map: makeBuzzerSealTexture(), roughness: 0.65 }),
+    { cast: false }
+  );
+  seal.rotation.x = -Math.PI / 2;
+  seal.position.set(0, 1.6 + 9.55, 5.5);
+  group.add(seal);
+
+  // 3-pin header near the -Z end (VCC / I/O / GND)
   const pins = makePinRow(3, 4.1, 4.1, 3.5);
   pins.position.set(0, 0, -11.5);
   group.add(pins);
@@ -407,10 +480,10 @@ export async function buildPerfParts() {
   // 1. 5x7 blue perfboard
   parts.perfboard = makePerfboard();
 
-  // 2. Front Tummy: 0.96" ST7735S LCD (landscape, 8 pins horizontally at cols 6..13, row 19)
+  // 2. Front Tummy: 0.96" ST7735 Black IPS LCD (30x24mm, upright, 8 pins along top edge at cols 6..13, row 11)
   const lcdGroup = new THREE.Group();
-  lcdGroup.add(makeLCDModule());
-  lcdGroup.position.set((pColX(6) + pColX(13)) / 2, PERF_TOP + 3.3, pRowZ(19) - 10.2);
+  lcdGroup.add(makeLCDModule({ pinsAtTop: true }));
+  lcdGroup.position.set((pColX(6) + pColX(13)) / 2, PERF_TOP + 3.3, pRowZ(11) + 10.2);
   parts.lcd = lcdGroup;
 
   // 3. Front Buttons: B (chest red button, rows 6..7) + A & C (left/right feet, rows 22..23)
@@ -439,16 +512,29 @@ export async function buildPerfParts() {
   buttonsGroup.add(btnC);
   parts.buttons = buttonsGroup;
 
-  // 4. Back Mid-Right: ESP32-C3 SuperMini (cols 10..17, rows 10 & 16, upside-down on -Y, USB-C facing +X)
+  // 4. Back Mid-Right: 2x 8-pin Female Header Sockets + ESP32-C3 SuperMini (cols 10..17, rows 10 & 16)
   const espGroup = new THREE.Group();
+  const espX = (pColX(10) + pColX(17)) / 2;
+  for (const row of [10, 16]) {
+    const sock = makeFemaleHeader(8, 3.0);
+    sock.rotation.x = Math.PI;
+    sock.position.set(espX, PERF_Y, pRowZ(row));
+    espGroup.add(sock);
+  }
   const espInner = makeEsp32C3();
   espInner.rotation.x = Math.PI;
+  espInner.position.set(espX, PERF_Y - FEMALE_HEADER_H - 2.5, (pRowZ(10) + pRowZ(16)) / 2);
   espGroup.add(espInner);
-  espGroup.position.set((pColX(10) + pColX(17)) / 2, PERF_Y - 2.5, (pRowZ(10) + pRowZ(16)) / 2);
   parts.esp32 = espGroup;
 
-  // 5. Back Mid-Left: GY-521 MPU-6050 (cols 2..9, row 10, upside-down on -Y, right beside ESP32)
+  // 5. Back Mid-Left: 1x 8-pin Female Header Socket + GY-521 MPU-6050 (cols 2..9, row 10)
   const mpuGroup = new THREE.Group();
+  const mpuX = (pColX(2) + pColX(9)) / 2;
+  const mpuSock = makeFemaleHeader(8, 3.0);
+  mpuSock.rotation.x = Math.PI;
+  mpuSock.position.set(mpuX, PERF_Y, pRowZ(10));
+  mpuGroup.add(mpuSock);
+
   const mpuHolder = new THREE.Group();
   if (mpuModel) mpuHolder.add(mpuModel.clone(true));
   const mpuPins = makePinRow(8, 0, 5.5, 2.2);
@@ -457,11 +543,11 @@ export async function buildPerfParts() {
   mpuHolder.add(mpuPins);
   if (mpuModel) mpuHolder.add(makeSolderJoints(rowPoints(8, -6.5, 'z'), 1.0, { pads: false }));
   mpuHolder.rotation.set(Math.PI, -Math.PI / 2, 0);
+  mpuHolder.position.set(mpuX, PERF_Y - FEMALE_HEADER_H - 2.5, pRowZ(10) + 6.5);
   mpuGroup.add(mpuHolder);
-  mpuGroup.position.set((pColX(2) + pColX(9)) / 2, PERF_Y - 2.5, pRowZ(10) + 6.5);
   parts.mpu6050 = mpuGroup;
 
-  // 6. Back Top: MH-FMD Buzzer (horizontal 32 x 13 mm at Z = -24, pins on +X right side)
+  // 6. Back Top: MH-FMD High-Level Buzzer (horizontal 32 x 13 mm at Z = -24, pins VCC/I/O/GND on +X right side)
   const buzGroup = new THREE.Group();
   const buzInner = makePerfBuzzer(buzModel);
   buzInner.rotation.set(Math.PI, Math.PI / 2, 0);
@@ -482,10 +568,10 @@ export async function buildPerfParts() {
   powerGroup.add(sw);
   parts.power = powerGroup;
 
-  // 8. Back Final Layer: 3.7V LiPo Battery 503035 (behind board, fixed to case backplate)
+  // 8. Back Final Layer: 3.7V LiPo Battery 503035 (clears 8.5mm female header stack!)
   const batGroup = new THREE.Group();
   batGroup.add(makeLiPoBattery());
-  batGroup.position.set(0, PERF_Y - 13.5, -2.5);
+  batGroup.position.set(0, PERF_Y - 19.0, -2.5);
   parts.battery = batGroup;
 
   for (const p of Object.values(parts)) p.userData.baseY = p.position.y;

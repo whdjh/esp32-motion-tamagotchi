@@ -39,14 +39,14 @@ const NAMED_PINS = {
   'sw:IN': [pColX(17) - 3.2, PERF_Y - 1.6, pRowZ(19)],
   'sw:OUT': [pColX(17) - 3.2, PERF_Y - 1.6, pRowZ(20)],
 
-  // MH-FMD buzzer (horizontal at back top, Z=-24, 3 pins on right side X=+11.5)
+  // MH-FMD High-Level buzzer (horizontal at back top, Z=-24, 3 pins on right side X=+11.5: VCC / I/O / GND)
   'pbuz:VCC': [11.5, PERF_Y - 6.0, -26.54],
-  'pbuz:GND': [11.5, PERF_Y - 6.0, -24.0],
-  'pbuz:IO': [11.5, PERF_Y - 6.0, -21.46],
+  'pbuz:IO': [11.5, PERF_Y - 6.0, -24.0],
+  'pbuz:GND': [11.5, PERF_Y - 6.0, -21.46],
 
-  // LiPo 503035 battery leads (mounted last behind the board)
-  'bat:+': [-3.5, PERF_Y - 13.5, 13.0],
-  'bat:-': [3.5, PERF_Y - 13.5, 13.0],
+  // LiPo 503035 battery leads (mounted last behind the 8.5mm socketed stack)
+  'bat:+': [-3.5, PERF_Y - 19.0, 13.0],
+  'bat:-': [3.5, PERF_Y - 19.0, 13.0],
 };
 
 export function perfHolePos(id) {
@@ -86,8 +86,8 @@ export function perfHoleLabel(id, note = '') {
 //   row 16: P10-16=GPIO0,  P11-16=GPIO1,  P12-16=GPIO2,  P13-16=GPIO3, P14-16=GPIO4, P15-16=3.3V,  P16-16=GND,   P17-16=5V
 // MPU-6050 (back Mid-Left, cols 2..9, row 10):
 //   P9-10=VCC, P8-10=GND, P7-10=SCL, P6-10=SDA
-// LCD (front Tummy, 8 pins horizontally at cols 6..13, row 19):
-//   P6-19=GND, P7-19=VCC, P8-19=SCL, P9-19=SDA, P10-19=RES, P11-19=DC, P12-19=CS, P13-19=BLK
+// LCD (front Tummy, upright black 30x24mm PCB, 8 pins along top edge at cols 6..13, row 11):
+//   P6-11=GND, P7-11=VCC, P8-11=SCL, P9-11=SDA, P10-11=RES, P11-11=DC, P12-11=CS, P13-11=BLK
 // Buttons (front):
 //   Btn B (12x12, chest red button, rows 6..7): P7-7 (signal -> GPIO1), P12-6 (GND)
 //   Btn A (6x6, left foot, rows 22..23):        P3-22 (signal -> GPIO0), P5-23 (GND)
@@ -108,32 +108,32 @@ export const PERF_WIRES = [
   { id: 6, group: '2. MPU-6050 센서', type: '전선 (양 끝 납땜)', color: 'red', from: 'P9-10', to: 'P15-16', fromNote: '센서 VCC', toNote: 'ESP32 3.3V', via: [[0.5, Y1, -6.35], [0.5, Y1, 8.89]], title: '센서 VCC를 3.3V에 납땜해요', tip: '반드시 5V가 아닌 3.3V(15열 16행)에 연결해 주세요.', warn: true },
   { id: 7, group: '2. MPU-6050 센서', type: '전선 (양 끝 납땜)', color: 'black', from: 'P8-10', to: 'P16-16', fromNote: '센서 GND', toNote: 'ESP32 GND', via: [[-0.6, Y2, -6.35], [-0.6, Y2, 10.2], [16.51, Y2, 10.2]], title: '센서 GND를 접지에 납땜해요', tip: '센서와 ESP32 사이 빈 틈으로 내려가 GND에 연결해요.' },
 
-  // 3. 0.96" ST7735S LCD (8~15) — 배 중앙, 19행에서 바로 위 ESP32(16행)로 초단거리!
-  { id: 8, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'black', from: 'P6-19', to: 'P16-16', fromNote: 'LCD GND', toNote: 'ESP32 GND', via: [[-8.89, Y1, 13.0], [16.51, Y1, 13.0]], title: 'LCD GND를 접지에 납땜해요', tip: 'LCD 맨 왼쪽 핀(6열 19행)을 ESP32 GND에 연결해요.' },
-  { id: 9, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'red', from: 'P7-19', to: 'P15-16', fromNote: 'LCD VCC', toNote: 'ESP32 3.3V', via: [[-6.35, Y2, 12.0], [13.97, Y2, 12.0]], title: 'LCD VCC를 3.3V에 납땜해요', tip: 'LCD 전원은 반드시 3.3V(15열 16행)에 연결해요.' },
-  { id: 10, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'orange', from: 'P13-19', to: 'P15-16', fromNote: 'LCD BLK', toNote: 'ESP32 3.3V', via: [[11.5, Y1, 12.5]], title: 'LCD 백라이트(BLK)를 3.3V에 이어요', tip: '바로 위 3칸(13열 19행 → 15열 16행)! 초단거리 연결이에요.' },
-  { id: 11, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'yellow', from: 'P8-19', to: 'P14-16', fromNote: 'LCD SCL', toNote: 'GPIO 4', via: [[-3.81, Y1, 11.2], [11.43, Y1, 11.2]], title: 'LCD SCL을 GPIO 4에 납땜해요', tip: '바로 위 ESP32 16행(14열 16행)에 연결해요.' },
-  { id: 12, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'green', from: 'P9-19', to: 'P16-10', fromNote: 'LCD SDA', toNote: 'GPIO 6', via: [[0.2, Y1, 16.5], [0.2, Y1, -9.8], [16.51, Y1, -9.8]], title: 'LCD SDA를 GPIO 6에 납땜해요', tip: '중앙 빈 틈으로 올라가 GPIO 6(16열 10행)에 연결해요.' },
-  { id: 13, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'blue', from: 'P10-19', to: 'P12-10', fromNote: 'LCD RES', toNote: 'GPIO 10', via: [[1.2, Y2, 16.5], [1.2, Y2, -8.5], [6.35, Y2, -8.5]], title: 'LCD RES를 GPIO 10에 납땜해요', tip: '화면 리셋 신호선(12열 10행)이에요.' },
-  { id: 14, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'purple', from: 'P11-19', to: 'P15-10', fromNote: 'LCD DC', toNote: 'GPIO 7', via: [[13.97, Y1, 14.0], [22.0, Y1, 14.0], [22.0, Y1, -9.2], [13.97, Y1, -9.2]], title: 'LCD DC를 GPIO 7에 납땜해요', tip: '오른쪽 가장자리를 따라 올라가 GPIO 7(15열 10행)에 연결해요.' },
-  { id: 15, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'white', from: 'P12-19', to: 'P17-10', fromNote: 'LCD CS', toNote: 'GPIO 5', via: [[19.05, Y2, 14.8], [23.0, Y2, 14.8], [23.0, Y2, -8.5], [19.05, Y2, -8.5]], title: 'LCD CS를 GPIO 5에 납땜해요', tip: '오른쪽 가장자리를 따라 올라가 GPIO 5(17열 10행)에 연결해요.' },
+  // 3. 0.96" ST7735 Black IPS LCD (8~15) — 상단 8핀(11행)이라 바로 위 ESP32·센서(10행)로 초단거리!
+  { id: 8, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'black', from: 'P6-11', to: 'P8-10', fromNote: 'LCD GND', toNote: '센서 GND (징검다리)', via: [[-6.35, Y1, -5.0]], title: 'LCD GND를 센서 GND에 납땜해요', tip: 'LCD 맨 왼쪽 핀(6열 11행)을 바로 위 센서 GND(8열 10행)에 짧게 이어요.' },
+  { id: 9, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'red', from: 'P7-11', to: 'P9-10', fromNote: 'LCD VCC', toNote: '센서 3.3V (징검다리)', via: [[-3.81, Y2, -5.0]], title: 'LCD VCC를 3.3V에 납땜해요', tip: 'LCD 전원은 바로 위 센서 3.3V(9열 10행)에 연결해요.' },
+  { id: 10, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'orange', from: 'P13-11', to: 'P15-16', fromNote: 'LCD BLK', toNote: 'ESP32 3.3V', via: [[11.43, Y1, 2.5]], title: 'LCD 백라이트(BLK)를 3.3V에 이어요', tip: 'ESP32를 소켓에 꽂기 전에 13열 11행 → 15열 16행으로 깔끔하게 납땜해 두세요!' },
+  { id: 11, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'yellow', from: 'P8-11', to: 'P14-16', fromNote: 'LCD SCL', toNote: 'GPIO 4', via: [[-3.81, Y1, 4.0], [11.43, Y1, 4.0]], title: 'LCD SCL을 GPIO 4에 납땜해요', tip: 'ESP32 소켓 사이 빈 공간으로 내려가 GPIO 4(14열 16행)에 연결해요.' },
+  { id: 12, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'green', from: 'P9-11', to: 'P16-10', fromNote: 'LCD SDA', toNote: 'GPIO 6', via: [[6.35, Y2, -1.2], [16.51, Y2, -1.2]], title: 'LCD SDA를 GPIO 6에 납땜해요', tip: '11행 아래쪽 틈을 따라 GPIO 6(16열 10행)에 연결해요.' },
+  { id: 13, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'blue', from: 'P10-11', to: 'P12-10', fromNote: 'LCD RES', toNote: 'GPIO 10', via: [[3.81, Y1, -4.8]], title: 'LCD RES를 GPIO 10에 납땜해요', tip: '바로 위 2칸 옆 GPIO 10(12열 10행)으로 초단거리 연결!' },
+  { id: 14, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'purple', from: 'P11-11', to: 'P15-10', fromNote: 'LCD DC', toNote: 'GPIO 7', via: [[8.89, Y1, -2.5]], title: 'LCD DC를 GPIO 7에 납땜해요', tip: '바로 위 오른쪽 GPIO 7(15열 10행)에 연결해요.' },
+  { id: 15, group: '3. ST7735S LCD', type: '전선 (양 끝 납땜)', color: 'white', from: 'P12-11', to: 'P17-10', fromNote: 'LCD CS', toNote: 'GPIO 5', via: [[13.97, Y2, -2.5]], title: 'LCD CS를 GPIO 5에 납땜해요', tip: '바로 위 오른쪽 끝 GPIO 5(17열 10행)에 연결해요.' },
 
   // 4. 버튼 3개: 가슴 빨간 단추 B(12x12) + 양쪽 발바닥 A·C(6x6) (16~21)
   { id: 16, group: '4. 조작 버튼 3개', type: '전선 (양 끝 납땜)', color: 'white', from: 'P7-7', to: 'P11-16', fromNote: 'B 버튼 (가슴 빨간 단추)', toNote: 'GPIO 1', via: [[-1.5, Y1, -13.97], [-1.5, Y1, 9.5], [3.81, Y1, 9.5]], title: '가슴 빨간 단추(B)를 GPIO 1에 납땜해요', tip: '코리락쿠마 가슴의 빨간 4구 단추(확인 버튼) 신호선이에요.' },
   { id: 17, group: '4. 조작 버튼 3개', type: '전선 (양 끝 납땜)', color: 'brown', from: 'P12-6', to: 'P8-10', fromNote: 'B 버튼 GND', toNote: '센서 GND (징검다리)', via: [[6.35, Y1, -10.5], [-3.81, Y1, -10.5]], title: '가슴 빨간 단추(B) GND를 센서 GND에 이어요', tip: '바로 아래 센서 GND(8열 10행)에 짧게 징검다리로 연결해요.' },
   { id: 18, group: '4. 조작 버튼 3개', type: '전선 (양 끝 납땜)', color: 'blue', from: 'P3-22', to: 'P10-16', fromNote: 'A 버튼 (왼쪽 발바닥)', toNote: 'GPIO 0', via: [[-16.51, Y1, 13.8], [1.27, Y1, 13.8]], title: '왼쪽 발바닥(A)을 GPIO 0에 납땜해요', tip: '왼쪽 핑크 발바닥 버튼 신호선(10열 16행)이에요.' },
-  { id: 19, group: '4. 조작 버튼 3개', type: '전선 (양 끝 납땜)', color: 'brown', from: 'P5-23', to: 'P6-19', fromNote: 'A 버튼 GND', toNote: 'LCD GND (징검다리)', via: [[-11.43, Y2, 21.0]], title: '왼쪽 발바닥(A) GND를 LCD GND에 이어요', tip: '바로 위 LCD GND(6열 19행)에 초단거리로 연결돼요!' },
+  { id: 19, group: '4. 조작 버튼 3개', type: '전선 (양 끝 납땜)', color: 'brown', from: 'P5-23', to: 'P6-11', fromNote: 'A 버튼 GND', toNote: 'LCD GND (징검다리)', via: [[-11.43, Y2, 12.0], [-11.43, Y2, -3.81]], title: '왼쪽 발바닥(A) GND를 LCD GND에 이어요', tip: '왼쪽 가장자리를 따라 올라가 LCD GND(6열 11행)에 연결해요.' },
   { id: 20, group: '4. 조작 버튼 3개', type: '전선 (양 끝 납땜)', color: 'orange', from: 'P14-22', to: 'P12-16', fromNote: 'C 버튼 (오른쪽 발바닥)', toNote: 'GPIO 2', via: [[11.43, Y2, 14.5], [6.35, Y2, 14.5]], title: '오른쪽 발바닥(C)을 GPIO 2에 납땜해요', tip: '오른쪽 핑크 발바닥 버튼 신호선(12열 16행)이에요.' },
   { id: 21, group: '4. 조작 버튼 3개', type: '전선 (양 끝 납땜)', color: 'brown', from: 'P16-23', to: 'P16-16', fromNote: 'C 버튼 GND', toNote: 'ESP32 GND', via: [[16.51, Y1, 21.0], [16.51, Y1, 13.0]], title: '오른쪽 발바닥(C) GND를 ESP32 GND에 이어요', tip: '같은 16열을 따라 바로 위로 직선 연결하면 끝!' },
 
-  // 5. MH-FMD 능동 부저 (22~24) — 맨 위 가로 배치(머리 뒤)
-  { id: 22, group: '5. MH-FMD 부저', type: '전선 (양 끝 납땜)', color: 'red', from: 'pbuz:VCC', to: 'P9-10', fromNote: '부저 VCC', toNote: '센서 3.3V (징검다리)', via: [[17.5, PERF_Y - 6.0, -26.54], [17.5, Y1, -13.0], [-1.27, Y1, -13.0]], title: '부저 VCC를 3.3V(센서 VCC)에 이어요', tip: '아래쪽 센서 3.3V(9열 10행)에 징검다리로 연결해요.' },
-  { id: 23, group: '5. MH-FMD 부저', type: '전선 (양 끝 납땜)', color: 'black', from: 'pbuz:GND', to: 'P12-6', fromNote: '부저 GND', toNote: 'B 버튼 GND (징검다리)', via: [[19.0, PERF_Y - 6.0, -24.0], [19.0, Y2, -16.51]], title: '부저 GND를 바로 아래 B 버튼 GND에 이어요', tip: '바로 아래 12열 6행(GND)에 아주 짧게 연결돼요!' },
-  { id: 24, group: '5. MH-FMD 부저', type: '전선 (양 끝 납땜)', color: 'purple', from: 'pbuz:IO', to: 'P13-16', fromNote: '부저 I/O', toNote: 'GPIO 3', via: [[21.0, PERF_Y - 6.0, -21.46], [21.0, Y1, -12.0], [21.0, Y1, 11.8], [8.89, Y1, 11.8]], title: '부저 I/O를 GPIO 3에 납땜해요', tip: '오른쪽 가장자리를 따라 내려와 GPIO 3(13열 16행)에 연결해요. 회로 납땜 완료!' },
+  // 5. MH-FMD 하이레벨 능동 부저 (22~24) — 핀 순서: VCC · I/O(가운데) · GND
+  { id: 22, group: '5. MH-FMD 부저', type: '전선 (양 끝 납땜)', color: 'red', from: 'pbuz:VCC', to: 'P9-10', fromNote: '부저 VCC', toNote: '센서 3.3V (징검다리)', via: [[17.5, PERF_Y - 6.0, -26.54], [17.5, Y1, -13.0], [-1.27, Y1, -13.0]], title: '부저 VCC를 3.3V(센서 VCC)에 이어요', tip: '구매한 MH-FMD(High-Level)의 핀 순서는 VCC · I/O · GND예요. 맨 위 VCC를 3.3V에 연결해요.' },
+  { id: 23, group: '5. MH-FMD 부저', type: '전선 (양 끝 납땜)', color: 'black', from: 'pbuz:GND', to: 'P12-6', fromNote: '부저 GND', toNote: 'B 버튼 GND (징검다리)', via: [[19.0, PERF_Y - 6.0, -21.46], [19.0, Y2, -16.51]], title: '부저 GND를 바로 아래 B 버튼 GND에 이어요', tip: '부저 맨 아래쪽 GND 핀을 바로 아래 12열 6행(GND)에 짧게 연결해요.' },
+  { id: 24, group: '5. MH-FMD 부저', type: '전선 (양 끝 납땜)', color: 'purple', from: 'pbuz:IO', to: 'P13-16', fromNote: '부저 I/O (가운데)', toNote: 'GPIO 3', via: [[21.0, PERF_Y - 6.0, -24.0], [21.0, Y1, -12.0], [21.0, Y1, 11.8], [8.89, Y1, 11.8]], title: '부저 가운데 I/O 핀을 GPIO 3에 납땜해요', tip: 'High-Level 트리거 부저이므로 I/O에 HIGH 신호가 들어가면 소리가 나요. 회로 납땜 완료!' },
 
   // 6. 마무리: 배터리 장착 및 연결 (25~26)
-  { id: 25, group: '6. 마무리: 배터리 연결', type: '전선 (양 끝 납땜)', color: 'red', from: 'bat:+', to: 'tp:B+', fromNote: '3.7V LiPo (+)', toNote: '충전 모듈 배터리(+)', via: [[-3.5, PERF_Y - 10.5, 11.2], [-3.5, PERF_Y - 5.8, 11.2]], title: '배터리 (+)선을 TP4056 B+에 납땜해요', tip: '전원 스위치가 OFF인지 확인하고, 빨간(+)선과 검은(−)선이 절대 닿지 않게 주의하세요!', warn: true },
-  { id: 26, group: '6. 마무리: 배터리 연결', type: '전선 (양 끝 납땜)', color: 'black', from: 'bat:-', to: 'tp:B-', fromNote: '3.7V LiPo (−)', toNote: '충전 모듈 배터리(−)', via: [[3.5, PERF_Y - 10.5, 11.2], [3.5, PERF_Y - 5.8, 11.2]], title: '배터리 (−)선을 TP4056 B−에 납땜해요', tip: '모든 조립이 끝났어요! 전원 스위치를 켜서 화면과 소리를 확인해 보세요.' },
+  { id: 25, group: '6. 마무리: 배터리 연결', type: '전선 (양 끝 납땜)', color: 'red', from: 'bat:+', to: 'tp:B+', fromNote: '3.7V LiPo (+)', toNote: '충전 모듈 배터리(+)', via: [[-3.5, PERF_Y - 14.5, 11.2], [-3.5, PERF_Y - 5.8, 11.2]], title: '배터리 (+)선을 TP4056 B+에 납땜해요', tip: '전원 스위치가 OFF인지 확인하고, 빨간(+)선과 검은(−)선이 절대 닿지 않게 주의하세요!', warn: true },
+  { id: 26, group: '6. 마무리: 배터리 연결', type: '전선 (양 끝 납땜)', color: 'black', from: 'bat:-', to: 'tp:B-', fromNote: '3.7V LiPo (−)', toNote: '충전 모듈 배터리(−)', via: [[3.5, PERF_Y - 14.5, 11.2], [3.5, PERF_Y - 5.8, 11.2]], title: '배터리 (−)선을 TP4056 B−에 납땜해요', tip: '모든 조립이 끝났어요! 전원 스위치를 켜서 화면과 소리를 확인해 보세요.' },
 ];
 
 const toWireStep = (w) => {
@@ -182,36 +182,36 @@ export const PERF_STEPS = [
     kind: 'part',
     partId: 'lcd',
     group: '0. 부품 배치 (앞면)',
-    title: '앞면 배 중앙에 LCD를 가로로 꽂아요',
-    desc: '0.96인치 ST7735S LCD의 가로 8핀을 앞면 6~13열 19행에 꽂아 가슴 단추(B)와 발바닥(A·C) 사이에 배치해요.',
-    tip: '왼쪽부터 GND · VCC · SCL · SDA · RES · DC · CS · BLK 순서예요. 뒷면 납땜 후 남은 핀은 니퍼로 바짝 잘라주세요.',
+    title: '앞면 배 중앙에 검은색 LCD를 정방향으로 꽂아요',
+    desc: '구매한 0.96인치 검은색 ST7735 LCD(30×24mm)의 상단 8핀을 앞면 6~13열 11행에 직납땜해요. 앞면 높이를 낮추기 위해 LCD에는 암 소켓을 쓰지 않아요.',
+    tip: '왼쪽부터 GND · VCC · SCL · SDA · RES · DC · CS · BLK 순서예요. 11행에 꽂으면 아래쪽 TP4056과 겹치지 않아요!',
     cam: { pos: [0, 76, 56], target: [0, PERF_TOP + 2, 4] },
   },
   {
     kind: 'part',
     partId: 'esp32',
     group: '0. 부품 배치 (뒷면)',
-    title: '기판을 뒤집어 오른쪽 가운데에 ESP32-C3를 꽂아요',
-    desc: '뒷면 오른쪽 가운데(10~17열, 10행·16행)에 ESP32-C3를 꽂아요. USB-C 포트가 오른쪽 끝을 향해요.',
-    tip: '앞면 LCD 핀(19행), 가슴 단추(6~7행), 발바닥 버튼(22~23행)과 구멍이 하나도 안 겹쳐요!',
-    cam: { pos: [26, -54, 18], target: [8, PERF_Y - 4, 2] },
+    title: '뒷면에 8핀 암 소켓 2개를 납땜하고 ESP32-C3를 꽂아요',
+    desc: '1×40P 암 핀헤더를 8핀씩 2줄로 잘라 뒷면 10~17열(10행·16행)에 먼저 납땜해요. 배선 납땜이 끝난 뒤 ESP32-C3를 소켓에 꽂으면 열 손상 없이 탈부착할 수 있어요!',
+    tip: 'USB-C 포트가 오른쪽 끝을 향해요. 소켓을 쓰면 보드를 꽂았다 뺐다 할 수 있어 고장·재사용에 아주 유리해요.',
+    cam: { pos: [26, -62, 20], target: [8, PERF_Y - 8, 2] },
   },
   {
     kind: 'part',
     partId: 'mpu6050',
     group: '0. 부품 배치 (뒷면)',
-    title: 'ESP32 바로 왼쪽에 MPU-6050을 꽂아요',
-    desc: '뒷면 왼쪽 가운데(2~9열 10행)에 GY-521 센서를 ESP32와 나란히 꽂아 평평하게 고정해요.',
-    tip: 'ESP32와 같은 10행에 나란히 있어서 SCL·SDA·전원 선이 바로 옆으로 짧게 이어져요.',
-    cam: { pos: [-26, -54, 18], target: [-10, PERF_Y - 4, 2] },
+    title: 'ESP32 왼쪽에 8핀 암 소켓을 달고 MPU-6050을 꽂아요',
+    desc: '1×40P 암 핀헤더를 8핀으로 잘라 뒷면 2~9열 10행에 납땜하고, 일자 핀헤더를 납땜한 GY-521 센서를 꽂아요.',
+    tip: 'ESP32와 같은 소켓 높이(8.5mm)로 나란히 정렬되고, 같은 10행이라 SCL·SDA 선이 바로 옆으로 짧게 이어져요.',
+    cam: { pos: [-26, -62, 20], target: [-10, PERF_Y - 8, 2] },
   },
   {
     kind: 'part',
     partId: 'buzzer',
     group: '0. 부품 배치 (뒷면)',
-    title: '뒷면 맨 위쪽에 부저를 가로로 붙여요',
-    desc: 'MH-FMD 능동 부저(32×13mm)를 뒷면 맨 위 빈 공간(머리 뒤쪽)에 가로로 양면테이프 고정해요.',
-    tip: '코리락쿠마 뒷통수 쪽에 부저 소리 구멍이 뚫려 있어 소리가 또렷하게 잘 들려요.',
+    title: '뒷면 맨 위쪽에 High-Level 부저를 가로로 붙여요',
+    desc: '구매한 MH-FMD High-Level 능동 부저(32×13mm)를 뒷면 맨 위 빈 공간에 가로로 양면테이프 고정해요. 핀 순서는 위부터 VCC · I/O(가운데) · GND예요.',
+    tip: '상단 흰색 스티커(REMOVE SEAL)를 떼면 소리가 더 커져요. High-Level 트리거라 HIGH 신호에서 울려요.',
     cam: { pos: [14, -56, -12], target: [0, PERF_Y - 5, -24] },
   },
   {
@@ -220,7 +220,7 @@ export const PERF_STEPS = [
     group: '0. 부품 배치 (뒷면)',
     title: '아래 중앙에 TP4056, 오른쪽에 스위치를 배치해요',
     desc: '아래 중앙에 TP4056(USB-C가 아래쪽 두 발 사이로), 오른쪽 17열 19~21행에 슬라이드 스위치를 배치해요.',
-    tip: 'TP4056 밑에 닿는 LCD 납땜 부위는 절연테이프를 한 겹 붙인 뒤 폼테이프로 고정하면 안전해요.',
+    tip: 'LCD 핀을 11행으로 올렸기 때문에 아래쪽 TP4056 자리가 깔끔하게 비어 있어요!',
     cam: { pos: [10, -56, 52], target: [4, PERF_Y - 4, 20] },
   },
   ...PERF_WIRES.slice(0, 24).map(toWireStep),
@@ -229,10 +229,10 @@ export const PERF_STEPS = [
     partId: 'battery',
     group: '6. 마무리: 배터리 연결',
     title: '마지막으로 리튬폴리머 배터리를 얹어요',
-    desc: '모든 회로 납땜이 끝난 뒤, 3.7V LiPo 503035(500mAh) 배터리를 뒷면(케이스 등판 안쪽)에 양면 폼테이프로 고정해요.',
-    tip: '납땜 중 합선 방지를 위해 배터리는 항상 맨 마지막에 붙여요! 튀어나온 핀 끝은 모두 바짝 자르고 절연테이프로 덮어주세요.',
+    desc: '모든 회로 납땜과 ESP32·센서 장착이 끝난 뒤, 3.7V LiPo 503035(500mAh) 배터리를 뒷면(케이스 등판 안쪽)에 양면 폼테이프로 고정해요.',
+    tip: '암 소켓 높이(8.5mm) 때문에 ESP32 뒷면이 약 15mm 튀어나오므로, 배터리는 그 위(케이스 등판 안쪽)에 절연 후 고정하세요.',
     warn: true,
-    cam: { pos: [-26, -54, 42], target: [0, PERF_Y - 12, 2] },
+    cam: { pos: [-26, -64, 44], target: [0, PERF_Y - 16, 2] },
   },
   ...PERF_WIRES.slice(24).map(toWireStep),
 ];
