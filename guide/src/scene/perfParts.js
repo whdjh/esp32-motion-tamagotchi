@@ -486,55 +486,69 @@ export async function buildPerfParts() {
   lcdGroup.position.set((pColX(6) + pColX(13)) / 2, PERF_TOP + 3.3, pRowZ(11) + 10.2);
   parts.lcd = lcdGroup;
 
-  // 3. Front Buttons: B (chest red button, rows 6..7) + A & C (left/right feet, rows 22..23)
-  const buttonsGroup = new THREE.Group();
-  const footZ = (pRowZ(22) + pRowZ(23)) / 2;
-  const chestZ = (pRowZ(6) + pRowZ(7)) / 2;
+  // 3. Front Buttons: 3x 12x12mm Tactile Switches matching Dianaping Magic Pact STL!
+  //    - Top Center (Power/Magic): cols 7..12, rows 6..7 (X = 0.0, Z = -15.24)
+  //    - Bottom Left (A - Select): cols 2..7, rows 21..23 (X = -12.70, Z = +24.13)
+  //    - Bottom Right (C - Confirm): cols 12..17, rows 21..23 (X = +12.70, Z = +24.13)
+  const makeTact12 = () => {
+    const g = new THREE.Group();
+    if (tactModel) {
+      g.add(tactModel.clone(true));
+      foldTactLegs(g);
+    } else {
+      const body = mesh(new RoundedBoxGeometry(12, 4.5, 12, 2, 0.6), MAT.blackPlastic);
+      body.position.y = 2.25;
+      const stem = mesh(new THREE.CylinderGeometry(3.4, 3.4, 2.8, 20), MAT.blackPlastic);
+      stem.position.y = 5.9;
+      g.add(body, stem);
+    }
+    return g;
+  };
 
-  const btnA = makeTact6x6(7.5);
-  btnA.position.set(pColX(4), PERF_TOP, footZ);
+  const buttonsGroup = new THREE.Group();
+  const chestZ = (pRowZ(6) + pRowZ(7)) / 2;
+  const footZ = pRowZ(22); // Exact center of rows 21..23 (+24.13 mm)
+
+  const btnA = makeTact12();
+  btnA.position.set((pColX(2) + pColX(7)) / 2, PERF_TOP - 2.16, footZ);
   buttonsGroup.add(btnA);
 
-  const btnB = new THREE.Group();
-  if (tactModel) {
-    btnB.add(tactModel.clone(true));
-    foldTactLegs(btnB);
-  } else {
-    const body = mesh(new RoundedBoxGeometry(12, 4.5, 12, 2, 0.6), MAT.blackPlastic);
-    body.position.y = 2.25;
-    btnB.add(body);
-  }
+  const btnB = makeTact12();
   btnB.position.set((pColX(7) + pColX(12)) / 2, PERF_TOP - 2.16, chestZ);
   buttonsGroup.add(btnB);
 
-  const btnC = makeTact6x6(7.5);
-  btnC.position.set(pColX(15), PERF_TOP, footZ);
+  const btnC = makeTact12();
+  btnC.position.set((pColX(12) + pColX(17)) / 2, PERF_TOP - 2.16, footZ);
   buttonsGroup.add(btnC);
   parts.buttons = buttonsGroup;
 
-  // 4. Back Mid-Right: 2x 8-pin Female Header Sockets + ESP32-C3 SuperMini (cols 10..17, rows 10 & 16)
-  const espGroup = new THREE.Group();
+  // 4. Back Female Header Sockets (3x 8-pin: ESP32 rows 10 & 16, MPU-6050 row 10)
+  //    Shown as its own clear step so you solder the sockets & all wires BEFORE plugging in the boards!
+  const socketsGroup = new THREE.Group();
   const espX = (pColX(10) + pColX(17)) / 2;
+  const mpuX = (pColX(2) + pColX(9)) / 2;
   for (const row of [10, 16]) {
     const sock = makeFemaleHeader(8, 3.0);
     sock.rotation.x = Math.PI;
     sock.position.set(espX, PERF_Y, pRowZ(row));
-    espGroup.add(sock);
+    socketsGroup.add(sock);
   }
+  const mpuSock = makeFemaleHeader(8, 3.0);
+  mpuSock.rotation.x = Math.PI;
+  mpuSock.position.set(mpuX, PERF_Y, pRowZ(10));
+  socketsGroup.add(mpuSock);
+  parts.sockets = socketsGroup;
+
+  // 5. Back Mid-Right: ESP32-C3 SuperMini (plugs into the 2x 8-pin sockets at the end!)
+  const espGroup = new THREE.Group();
   const espInner = makeEsp32C3();
   espInner.rotation.x = Math.PI;
   espInner.position.set(espX, PERF_Y - FEMALE_HEADER_H - 2.5, (pRowZ(10) + pRowZ(16)) / 2);
   espGroup.add(espInner);
   parts.esp32 = espGroup;
 
-  // 5. Back Mid-Left: 1x 8-pin Female Header Socket + GY-521 MPU-6050 (cols 2..9, row 10)
+  // 6. Back Mid-Left: GY-521 MPU-6050 (plugs into the 8-pin socket at the end!)
   const mpuGroup = new THREE.Group();
-  const mpuX = (pColX(2) + pColX(9)) / 2;
-  const mpuSock = makeFemaleHeader(8, 3.0);
-  mpuSock.rotation.x = Math.PI;
-  mpuSock.position.set(mpuX, PERF_Y, pRowZ(10));
-  mpuGroup.add(mpuSock);
-
   const mpuHolder = new THREE.Group();
   if (mpuModel) mpuHolder.add(mpuModel.clone(true));
   const mpuPins = makePinRow(8, 0, 5.5, 2.2);
@@ -547,12 +561,12 @@ export async function buildPerfParts() {
   mpuGroup.add(mpuHolder);
   parts.mpu6050 = mpuGroup;
 
-  // 6. Back Top: MH-FMD High-Level Buzzer (horizontal 32 x 13 mm at Z = -24, pins VCC/I/O/GND on +X right side)
+  // 7. Back Top: MH-FMD High-Level Buzzer (horizontal 32 x 13 mm at Z = -26.5, clear of row 6..7 top button pins!)
   const buzGroup = new THREE.Group();
   const buzInner = makePerfBuzzer(buzModel);
   buzInner.rotation.set(Math.PI, Math.PI / 2, 0);
   buzGroup.add(buzInner);
-  buzGroup.position.set(0, PERF_Y - 1.8, -24.0);
+  buzGroup.position.set(0, PERF_Y - 1.8, -26.5);
   parts.buzzer = buzGroup;
 
   // 7. Back Bottom-Center: TP4056 USB-C (vertical, USB-C facing +Z bottom between feet) + Right Slide Switch
