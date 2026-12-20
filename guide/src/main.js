@@ -16,6 +16,13 @@ import {
   createPerfWireMesh as createMagicPerfWireMesh,
 } from './magic-pact/scene/perfParts.js';
 
+// Optional local-only custom 3D case guide modules (gitignored when character-themed)
+const localCaseDataMods = import.meta.glob('./*/data/wiring.js', { eager: true });
+const localCaseSceneMods = import.meta.glob('./*/scene/caseParts.js', { eager: true });
+const localCaseData = Object.values(localCaseDataMods)[0] || null;
+const localCaseScene = Object.values(localCaseSceneMods)[0] || null;
+const hasCustomCase = Boolean(localCaseData && localCaseScene);
+
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(window.location.search);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,17 +67,38 @@ const MODES = {
     overviewTip: '앞/뒷면 보기를 누르면 앞면(화면·버튼)과 뒷면(ESP32·피에조 디스크)을 빠르게 전환할 수 있어요.',
     maxPolar: Math.PI - 0.08,
   },
+  ...(hasCustomCase
+    ? {
+        customCase: {
+          steps: localCaseData.KORI_STEPS,
+          wires: localCaseData.KORI_WIRES,
+          holeLabel: localCaseData.koriHoleLabel,
+          partOrder: ['lcd', 'buttons', 'esp32', 'mpu6050', 'buzzer', 'battery', 'frontShell', 'backShell'],
+          backParts: new Set(['esp32', 'mpu6050', 'buzzer', 'battery', 'backShell']),
+          overview: { pos: [0, 96, 64], target: [0, localCaseData.KORI_Y + 2, 0] },
+          overviewBack: { pos: [0, -56, 58], target: [0, localCaseData.KORI_Y - 2, 0] },
+          subtitle: localCaseData.CASE_SUBTITLE || '커스텀 3D 케이스 · 1.54" ST7789 · AAA 3구 · 28단계',
+          overviewDesc:
+            localCaseData.CASE_OVERVIEW_DESC ||
+            '3D 케이스(64×70×28mm) 안에 1.54" 화면, ESP32-C3, MPU-6050, 12mm 부저, AAA 3구 홀더를 배치하고 20가닥 직결 납땜한 완성 모습이에요.',
+          overviewTip: '앞/뒷면 보기를 눌러 앞면(화면·버튼)과 뒷면(배선·AAA 배터리·부저)을 자유롭게 돌려보세요.',
+          maxPolar: Math.PI - 0.08,
+        },
+      }
+    : {}),
 };
 
 const showPrivatePact =
   params.get('pact') === '1' || params.get('mode') === 'magic-pact' || params.get('dev') === '1';
-const isPerfMode = (k) => k === 'perfboard' || k === 'magicPact';
+const isPerfMode = (k) => k === 'perfboard' || k === 'magicPact' || k === 'customCase';
 let activeModeKey =
-  params.get('mode') === 'magic-pact'
-    ? 'magicPact'
-    : params.get('mode') === 'perfboard'
-      ? 'perfboard'
-      : 'breadboard';
+  hasCustomCase && (params.get('mode') === 'direct-wire' || params.get('mode') === 'custom-case')
+    ? 'customCase'
+    : params.get('mode') === 'magic-pact'
+      ? 'magicPact'
+      : params.get('mode') === 'perfboard'
+        ? 'perfboard'
+        : 'breadboard';
 const M = () => MODES[activeModeKey];
 const LAST = () => M().steps.length - 1;
 const PART_COUNT = () => M().steps.filter((s) => s.kind === 'part').length;
@@ -359,6 +387,7 @@ const el = {
   subtitle: $('brand-subtitle'),
   tabBreadboard: $('mode-breadboard'),
   tabPerfboard: $('mode-perfboard'),
+  tabCustomCase: $('mode-custom-case'),
   tabMagicPact: $('mode-magic-pact'),
   flip: $('btn-flip'),
 };
@@ -369,9 +398,15 @@ async function init() {
     el.tabMagicPact.classList.remove('hidden');
   }
 
-  const [bbParts, perfParts, magicParts] = await Promise.all([
+  if (hasCustomCase && el.tabCustomCase) {
+    el.tabCustomCase.textContent = localCaseData.CASE_TAB_LABEL || '3D 케이스';
+    el.tabCustomCase.classList.remove('hidden');
+  }
+
+  const [bbParts, perfParts, customParts, magicParts] = await Promise.all([
     buildParts(),
     buildPerfParts(),
+    hasCustomCase ? localCaseScene.buildDirectCaseParts() : Promise.resolve(null),
     showPrivatePact ? buildMagicPerfParts() : Promise.resolve(null),
   ]);
 
@@ -417,9 +452,26 @@ async function init() {
     scene.add(magicRoot);
   }
 
+  const customRoot = new THREE.Group();
+  let customWires = [];
+  if (hasCustomCase && customParts) {
+    for (const key of MODES.customCase.partOrder) {
+      customParts[key].visible = false;
+      customRoot.add(customParts[key]);
+    }
+    customWires = MODES.customCase.wires.map((w) => {
+      const m = localCaseScene.createKoriWireMesh(w);
+      m.visible = false;
+      customRoot.add(m);
+      return m;
+    });
+    scene.add(customRoot);
+  }
+
   const modeScenes = {
     breadboard: { root: bbRoot, parts: bbParts, wires: bbWires },
     perfboard: { root: perfRoot, parts: perfParts, wires: perfWires },
+    customCase: { root: customRoot, parts: customParts || {}, wires: customWires },
     magicPact: { root: magicRoot, parts: magicParts || {}, wires: magicWires },
   };
   const S = () => modeScenes[activeModeKey];
@@ -594,6 +646,7 @@ async function init() {
     const isPerf = isPerfMode(modeKey);
     bbRoot.visible = modeKey === 'breadboard';
     perfRoot.visible = modeKey === 'perfboard';
+    customRoot.visible = modeKey === 'customCase';
     magicRoot.visible = modeKey === 'magicPact';
     floor.visible = !isPerf;
     contactShadow.visible = !isPerf;
@@ -601,6 +654,9 @@ async function init() {
 
     el.tabBreadboard.setAttribute('aria-selected', String(modeKey === 'breadboard'));
     el.tabPerfboard.setAttribute('aria-selected', String(modeKey === 'perfboard'));
+    if (el.tabCustomCase) {
+      el.tabCustomCase.setAttribute('aria-selected', String(modeKey === 'customCase'));
+    }
     if (el.tabMagicPact) {
       el.tabMagicPact.setAttribute('aria-selected', String(modeKey === 'magicPact'));
     }
@@ -720,6 +776,9 @@ async function init() {
   });
   el.tabPerfboard.addEventListener('click', () => {
     if (activeModeKey !== 'perfboard') setMode('perfboard');
+  });
+  el.tabCustomCase?.addEventListener('click', () => {
+    if (hasCustomCase && activeModeKey !== 'customCase') setMode('customCase');
   });
   el.tabMagicPact?.addEventListener('click', () => {
     if (activeModeKey !== 'magicPact') setMode('magicPact');

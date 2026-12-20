@@ -14,6 +14,8 @@ assets/raw/*
 firmware/src/gen/
 assets/fonts/
 
-# 개인 전용 비공개 확장
+# 개인 전용 비공개 확장 (케이스 STL·SCAD 등)
 etc/
 lang/*.local.txt
+hardware/case/
+.DS_Store
