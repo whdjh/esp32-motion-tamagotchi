@@ -6,6 +6,15 @@ import { STEPS, WIRE_COLORS, WIRES, colX, holeLabel } from './data/wiring.js';
 import { PERF_STEPS, PERF_WIRES, PERF_Y, perfHoleLabel } from './data/perfboard.js';
 import { buildParts, createPinBeacon, createWireMesh, setWireReveal, setWireStyle } from './scene/parts.js';
 import { buildPerfParts, createPerfWireMesh } from './scene/perfParts.js';
+import {
+  PERF_STEPS as MAGIC_PERF_STEPS,
+  PERF_WIRES as MAGIC_PERF_WIRES,
+  perfHoleLabel as magicPerfHoleLabel,
+} from './magic-pact/data/perfboard.js';
+import {
+  buildPerfParts as buildMagicPerfParts,
+  createPerfWireMesh as createMagicPerfWireMesh,
+} from './magic-pact/scene/perfParts.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(window.location.search);
@@ -38,9 +47,30 @@ const MODES = {
     overviewTip: '앞/뒷면 보기를 누르면 앞면(화면·버튼)과 뒷면(ESP32·센서·배터리)을 빠르게 전환할 수 있어요.',
     maxPolar: Math.PI - 0.08,
   },
+  magicPact: {
+    steps: MAGIC_PERF_STEPS,
+    wires: MAGIC_PERF_WIRES,
+    holeLabel: magicPerfHoleLabel,
+    partOrder: ['perfboard', 'lcd', 'buttons', 'sockets', 'piezo', 'esp32'],
+    backParts: new Set(['sockets', 'piezo', 'esp32']),
+    overview: { pos: [0, 96, 68], target: [0, PERF_Y, 0] },
+    overviewBack: { pos: [0, -52, 62], target: [0, PERF_Y - 4, 0] },
+    subtitle: '5×7 만능기판 · 매직 팩트(피에조) · 22단계',
+    overviewDesc: '모션 센서를 빼고 2선 피에조 디스크로 구성한 5×7 만능기판(16가닥) 조립 모습이에요.',
+    overviewTip: '앞/뒷면 보기를 누르면 앞면(화면·버튼)과 뒷면(ESP32·피에조 디스크)을 빠르게 전환할 수 있어요.',
+    maxPolar: Math.PI - 0.08,
+  },
 };
 
-let activeModeKey = params.get('mode') === 'perfboard' ? 'perfboard' : 'breadboard';
+const showPrivatePact =
+  params.get('pact') === '1' || params.get('mode') === 'magic-pact' || params.get('dev') === '1';
+const isPerfMode = (k) => k === 'perfboard' || k === 'magicPact';
+let activeModeKey =
+  params.get('mode') === 'magic-pact'
+    ? 'magicPact'
+    : params.get('mode') === 'perfboard'
+      ? 'perfboard'
+      : 'breadboard';
 const M = () => MODES[activeModeKey];
 const LAST = () => M().steps.length - 1;
 const PART_COUNT = () => M().steps.filter((s) => s.kind === 'part').length;
@@ -329,13 +359,21 @@ const el = {
   subtitle: $('brand-subtitle'),
   tabBreadboard: $('mode-breadboard'),
   tabPerfboard: $('mode-perfboard'),
+  tabMagicPact: $('mode-magic-pact'),
   flip: $('btn-flip'),
 };
 
 async function init() {
   buildInspectRows();
+  if (showPrivatePact && el.tabMagicPact) {
+    el.tabMagicPact.classList.remove('hidden');
+  }
 
-  const [bbParts, perfParts] = await Promise.all([buildParts(), buildPerfParts()]);
+  const [bbParts, perfParts, magicParts] = await Promise.all([
+    buildParts(),
+    buildPerfParts(),
+    showPrivatePact ? buildMagicPerfParts() : Promise.resolve(null),
+  ]);
 
   const bbRoot = new THREE.Group();
   for (const key of MODES.breadboard.partOrder) {
@@ -363,9 +401,26 @@ async function init() {
   });
   scene.add(perfRoot);
 
+  const magicRoot = new THREE.Group();
+  let magicWires = [];
+  if (magicParts) {
+    for (const key of MODES.magicPact.partOrder) {
+      magicParts[key].visible = false;
+      magicRoot.add(magicParts[key]);
+    }
+    magicWires = MAGIC_PERF_WIRES.map((w) => {
+      const m = createMagicPerfWireMesh(w);
+      m.visible = false;
+      magicRoot.add(m);
+      return m;
+    });
+    scene.add(magicRoot);
+  }
+
   const modeScenes = {
     breadboard: { root: bbRoot, parts: bbParts, wires: bbWires },
     perfboard: { root: perfRoot, parts: perfParts, wires: perfWires },
+    magicPact: { root: magicRoot, parts: magicParts || {}, wires: magicWires },
   };
   const S = () => modeScenes[activeModeKey];
   let viewingBack = false;
@@ -443,11 +498,11 @@ async function init() {
     // Beacons + tags
     if (!showAll && activeIdx >= 0) {
       const { pStart, pEnd, wire } = sc.wires[activeIdx].userData;
-      const yOff = activeModeKey === 'perfboard' ? -0.15 : 0.06;
+      const yOff = isPerfMode(activeModeKey) ? -0.15 : 0.06;
       beaconFrom.position.set(pStart.x, pStart.y + yOff, pStart.z);
       beaconTo.position.set(pEnd.x, pEnd.y + yOff, pEnd.z);
-      tagFrom.obj.position.y = activeModeKey === 'perfboard' ? -7.5 : 8.5;
-      tagTo.obj.position.y = activeModeKey === 'perfboard' ? -7.5 : 8.5;
+      tagFrom.obj.position.y = isPerfMode(activeModeKey) ? -7.5 : 8.5;
+      tagTo.obj.position.y = isPerfMode(activeModeKey) ? -7.5 : 8.5;
       tagFrom.span.textContent = `① ${mode.holeLabel(wire.from).short}`;
       tagTo.span.textContent = `② ${mode.holeLabel(wire.to).short}`;
       beaconFrom.visible = true;
@@ -476,7 +531,7 @@ async function init() {
       el.toSub.textContent = to.sub;
       el.route.style.setProperty('--wire', hexCss(color.hex));
       el.wireName.textContent =
-        activeModeKey === 'perfboard' ? `${color.label} ${w.type}` : `${color.label} ${w.type} 점퍼선`;
+        isPerfMode(activeModeKey) ? `${color.label} ${w.type}` : `${color.label} ${w.type} 점퍼선`;
       el.route.classList.remove('hidden');
     } else {
       const partOrdinal = mode.steps.slice(0, currentStep + 1).filter((s) => s.kind === 'part').length;
@@ -536,15 +591,19 @@ async function init() {
     partAnims.clear();
     wireAnim = null;
 
-    const isPerf = modeKey === 'perfboard';
-    bbRoot.visible = !isPerf;
-    perfRoot.visible = isPerf;
+    const isPerf = isPerfMode(modeKey);
+    bbRoot.visible = modeKey === 'breadboard';
+    perfRoot.visible = modeKey === 'perfboard';
+    magicRoot.visible = modeKey === 'magicPact';
     floor.visible = !isPerf;
     contactShadow.visible = !isPerf;
     controls.maxPolarAngle = M().maxPolar;
 
-    el.tabBreadboard.setAttribute('aria-selected', String(!isPerf));
-    el.tabPerfboard.setAttribute('aria-selected', String(isPerf));
+    el.tabBreadboard.setAttribute('aria-selected', String(modeKey === 'breadboard'));
+    el.tabPerfboard.setAttribute('aria-selected', String(modeKey === 'perfboard'));
+    if (el.tabMagicPact) {
+      el.tabMagicPact.setAttribute('aria-selected', String(modeKey === 'magicPact'));
+    }
     el.subtitle.textContent = M().subtitle;
     el.inspect.classList.toggle('hidden', isPerf);
     el.flip.classList.toggle('hidden', !isPerf);
@@ -662,8 +721,11 @@ async function init() {
   el.tabPerfboard.addEventListener('click', () => {
     if (activeModeKey !== 'perfboard') setMode('perfboard');
   });
+  el.tabMagicPact?.addEventListener('click', () => {
+    if (activeModeKey !== 'magicPact') setMode('magicPact');
+  });
   el.flip.addEventListener('click', () => {
-    if (activeModeKey !== 'perfboard') return;
+    if (!isPerfMode(activeModeKey)) return;
     viewingBack = !viewingBack;
     const cam = viewingBack ? M().overviewBack : M().overview;
     focusCamera(cam.pos, cam.target);
