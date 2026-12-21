@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAT, mesh } from '../../scene/parts.js';
+import { MAT, mesh } from './parts.js';
 
 // Ø20 mm Passive Brass Piezo Disc with white ceramic resonator & 2 solder pads (+ / -)
 export function makePiezoDisc(radius = 10) {

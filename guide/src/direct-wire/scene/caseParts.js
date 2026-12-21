@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { WIRE_COLORS } from '../../data/wiring.js';
 import { KORI_Y, cadToWorld, koriPinPos } from '../data/wiring.js';
 import { MAT, canvasTexture, makeEsp32C3, mesh, pcbMaterial } from '../../scene/parts.js';
-import { makePiezoDisc } from '../../magic-pact/scene/piezo.js';
+import { makePiezoDisc } from '../../scene/piezo.js';
 
 // ----------------------------------------------------------------------------
 // 1. 2D 타원형 3D 케이스 Shape 헬퍼 (68 × 72 mm, R30)
